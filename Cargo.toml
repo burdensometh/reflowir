@@ -1,0 +1,19 @@
+[package]
+name = "reflowir"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "A small SSA IR rewriting, validation, and differential execution engine"
+
+[lib]
+name = "reflowir"
+path = "src/lib.rs"
+
+[[bin]]
+name = "reflowir"
+path = "src/bin/reflowir.rs"
+
+[profile.release]
+overflow-checks = true
+lto = "thin"
+

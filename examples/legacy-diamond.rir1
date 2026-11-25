@@ -1,0 +1,21 @@
+format 1
+function main
+entry entry
+block entry
+%0 = const 1
+%1 = const 0
+%2 = gt %0 %1
+branch %2 positive nonpositive
+block positive
+%3 = const 2
+%4 = mul %0 %3
+jump join
+block nonpositive
+%5 = const 1
+%6 = sub %5 %0
+jump join
+block join
+%7 = phi positive:%4, nonpositive:%6
+return %7
+end
+
