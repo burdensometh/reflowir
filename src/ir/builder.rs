@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{
-    Block, BlockId, Function, Instruction, Parameter, Phi, PhiIncoming, Program, SourceSpan,
-    Terminator, Type, ValueId,
+    Block, BlockId, Function, Instruction, IntegerRule, Parameter, Phi, PhiIncoming, Program,
+    SourceSpan, Terminator, Type, ValueId,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -59,6 +59,7 @@ pub struct FunctionBuilder {
     name: String,
     parameters: Vec<Parameter>,
     return_type: Type,
+    integer_rule: IntegerRule,
     entry: BlockId,
     blocks: BTreeMap<BlockId, PendingBlock>,
     order: Vec<BlockId>,
@@ -74,6 +75,7 @@ impl FunctionBuilder {
             name: name.into(),
             parameters: Vec::new(),
             return_type: Type::I64,
+            integer_rule: IntegerRule::default(),
             entry,
             blocks: BTreeMap::new(),
             order: Vec::new(),
@@ -86,6 +88,13 @@ impl FunctionBuilder {
 
     pub fn return_type(&mut self, ty: Type) -> &mut Self {
         self.return_type = ty;
+        self
+    }
+
+    /// Sets the function's integer arithmetic contract.  The default is
+    /// [`IntegerRule::Strict`], matching files that omit the rule.
+    pub fn integer_rule(&mut self, rule: IntegerRule) -> &mut Self {
+        self.integer_rule = rule;
         self
     }
 
@@ -228,6 +237,7 @@ impl FunctionBuilder {
             name: self.name,
             parameters: self.parameters,
             return_type: self.return_type,
+            integer_rule: self.integer_rule,
             entry: self.entry,
             blocks,
         })

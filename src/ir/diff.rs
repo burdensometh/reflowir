@@ -7,6 +7,7 @@ pub enum DifferenceKind {
     FunctionAdded,
     FunctionRemoved,
     Signature,
+    IntegerRule,
     Entry,
     BlockAdded,
     BlockRemoved,
@@ -131,6 +132,19 @@ pub fn diff_functions(left: &Function, right: &Function) -> Vec<IrDifference> {
             format!(
                 "signature {:?}->{:?} changed to {:?}->{:?}",
                 left.parameters, left.return_type, right.parameters, right.return_type
+            ),
+        ));
+    }
+    if left.integer_rule != right.integer_rule {
+        result.push(IrDifference::function(
+            DifferenceKind::IntegerRule,
+            &left.name,
+            format!(
+                "integer rule `{}` ({}) -> `{}` ({})",
+                left.integer_rule,
+                left.integer_rule.description(),
+                right.integer_rule,
+                right.integer_rule.description()
             ),
         ));
     }

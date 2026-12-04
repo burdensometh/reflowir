@@ -1,7 +1,10 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use crate::ir::{BinaryOp, BlockId, Function, Opcode, Terminator, Type, ValueId};
+use crate::ir::{
+    eval_integer_binary, BinaryOp, BlockId, Function, IntegerArithmetic, IntegerRule, Opcode,
+    Terminator, Type, ValueId,
+};
 
 use super::{Address, EventKind, FaultAction, FaultPlan, FaultPoint, Memory, MemoryError, Trace};
 
@@ -112,7 +115,16 @@ pub fn execute(function: &Function, arguments: &[i64], options: &ExecutionOption
             let result = if let Some(value) = replacement {
                 Some(value)
             } else {
-                eval_opcode(&instruction.opcode, &values, &mut memory, &mut printed, &mut trace, steps, host)?
+                eval_opcode(
+                    &instruction.opcode,
+                    &values,
+                    &mut memory,
+                    &mut printed,
+                    &mut trace,
+                    steps,
+                    function.integer_rule,
+                    host,
+                )?
             };
             if let (Some(id), Some(value)) = (instruction.result, result) {
                 values.insert(id, value);
@@ -153,10 +165,21 @@ fn replacement_fault(action: Option<&FaultAction>) -> Result<Option<i64>, Execut
     })
 }
 
-fn eval_opcode(opcode: &Opcode, values: &BTreeMap<ValueId, i64>, memory: &mut Memory, printed: &mut Vec<i64>, trace: &mut Trace, step: u64, host: &mut dyn Host) -> Result<Option<i64>, ExecutionError> {
+fn eval_opcode(
+    opcode: &Opcode,
+    values: &BTreeMap<ValueId, i64>,
+    memory: &mut Memory,
+    printed: &mut Vec<i64>,
+    trace: &mut Trace,
+    step: u64,
+    rule: IntegerRule,
+    host: &mut dyn Host,
+) -> Result<Option<i64>, ExecutionError> {
     Ok(match opcode {
         Opcode::Const(value) => Some(*value),
-        Opcode::Binary { op, lhs, rhs } => Some(eval_binary(op, read(values, *lhs)?, read(values, *rhs)?)?),
+        Opcode::Binary { op, lhs, rhs } => {
+            Some(eval_binary(rule, op, read(values, *lhs)?, read(values, *rhs)?)?)
+        }
         Opcode::Copy(value) => Some(read(values, *value)?),
         Opcode::Select { condition, when_true, when_false } => {
             let condition = read(values, *condition)?;
@@ -186,19 +209,22 @@ fn eval_opcode(opcode: &Opcode, values: &BTreeMap<ValueId, i64>, memory: &mut Me
 
 fn read(values: &BTreeMap<ValueId, i64>, value: ValueId) -> Result<i64, ExecutionError> { values.get(&value).copied().ok_or(ExecutionError::MissingValue(value)) }
 
-fn eval_binary(op: &BinaryOp, left: i64, right: i64) -> Result<i64, ExecutionError> {
-    let boolean = |value: bool| if value { 1 } else { 0 };
-    match op {
-        BinaryOp::Add => left.checked_add(right).ok_or(ExecutionError::ArithmeticOverflow),
-        BinaryOp::Sub => left.checked_sub(right).ok_or(ExecutionError::ArithmeticOverflow),
-        BinaryOp::Mul => left.checked_mul(right).ok_or(ExecutionError::ArithmeticOverflow),
-        BinaryOp::Div => if right == 0 { Err(ExecutionError::DivisionByZero) } else { left.checked_div(right).ok_or(ExecutionError::ArithmeticOverflow) },
-        BinaryOp::Rem => if right == 0 { Err(ExecutionError::DivisionByZero) } else { left.checked_rem(right).ok_or(ExecutionError::ArithmeticOverflow) },
-        BinaryOp::Eq => Ok(boolean(left == right)), BinaryOp::Ne => Ok(boolean(left != right)), BinaryOp::Lt => Ok(boolean(left < right)), BinaryOp::Le => Ok(boolean(left <= right)), BinaryOp::Gt => Ok(boolean(left > right)), BinaryOp::Ge => Ok(boolean(left >= right)),
-        BinaryOp::And => Ok(left & right), BinaryOp::Or => Ok(left | right), BinaryOp::Xor => Ok(left ^ right),
-        BinaryOp::Shl | BinaryOp::Shr if !(0..64).contains(&right) => Err(ExecutionError::InvalidShift(right)),
-        BinaryOp::Shl => left.checked_shl(right as u32).ok_or(ExecutionError::ArithmeticOverflow),
-        BinaryOp::Shr => left.checked_shr(right as u32).ok_or(ExecutionError::ArithmeticOverflow),
+/// Evaluates a binary operation under the *containing function's* integer
+/// rule.  The pure semantics live in [`crate::ir::eval_integer_binary`] and
+/// are shared with constant folding; here the outcome is mapped onto the
+/// interpreter's dedicated trap errors.  Division by zero and illegal shifts
+/// stay distinct from overflow under every rule.
+fn eval_binary(
+    rule: IntegerRule,
+    op: &BinaryOp,
+    left: i64,
+    right: i64,
+) -> Result<i64, ExecutionError> {
+    match eval_integer_binary(rule, op, left, right) {
+        IntegerArithmetic::Value(value) => Ok(value),
+        IntegerArithmetic::Overflow => Err(ExecutionError::ArithmeticOverflow),
+        IntegerArithmetic::DivisionByZero => Err(ExecutionError::DivisionByZero),
+        IntegerArithmetic::InvalidShift(amount) => Err(ExecutionError::InvalidShift(amount)),
     }
 }
 

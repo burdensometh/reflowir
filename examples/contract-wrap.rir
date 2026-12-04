@@ -1,0 +1,13 @@
+reflow 2
+meta purpose=contract-compare-wrap
+
+# Same overflowing constant expression as contract-strict.rir, but this
+# function declares the wrap contract: `i64::MAX + 1` wraps to
+# -9223372036854775808 instead of trapping.
+func main() -> i64 integer=wrap entry b0 {
+  block b0 "entry":
+    %0:i64 = const 9223372036854775807
+    %1:i64 = const 1
+    %2:i64 = add %0, %1
+    return %2
+}

@@ -27,8 +27,8 @@ pub fn format_function(function: &Function) -> String {
         .join(", ");
     let _ = writeln!(
         &mut out,
-        "func {}({}) -> {} entry {} {{",
-        function.name, params, function.return_type, function.entry
+        "func {}({}) -> {} integer={} entry {} {{",
+        function.name, params, function.return_type, function.integer_rule, function.entry
     );
     for block in &function.blocks {
         let _ = writeln!(&mut out, "  block {} \"{}\":", block.id, escape(&block.name));

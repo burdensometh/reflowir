@@ -2,8 +2,8 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use crate::ir::{
-    BinaryOp, Block, BlockId, Effect, Function, Instruction, Opcode, Parameter, Phi,
-    PhiIncoming, Program, SourceSpan, Terminator, Type, ValueId,
+    BinaryOp, Block, BlockId, Effect, Function, Instruction, IntegerRule, Opcode, Parameter,
+    Phi, PhiIncoming, Program, SourceSpan, Terminator, Type, ValueId,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -50,26 +50,34 @@ pub fn parse_program(source: &str) -> Result<Program, Vec<ParseError>> {
     let Some(first) = lines.first() else {
         return Err(vec![ParseError::at(1, 1, "empty input")]);
     };
-    if !first.text.starts_with("reflow ") {
-        if first.text.starts_with("format 1") || first.text.starts_with("function ") {
-            return super::legacy::parse_v1(source).map_err(|error| vec![error.into_parse()]);
+    // The file header selects the grammar.  A bare `func ...` document is
+    // accepted as a standalone extracted v2 function (the output of
+    // `format_function` or the `extract` command body), so a function's
+    // declared integer rule survives independent extraction even without the
+    // `reflow 2` file header.
+    let (version, cursor_start) = if let Some(version_text) = first.text.strip_prefix("reflow ") {
+        let version = version_text.trim().parse::<u32>().map_err(|_| {
+            vec![ParseError::at(first.number, 8, "format version must be an integer")]
+        })?;
+        if version != 2 {
+            return Err(vec![ParseError::at(
+                first.number,
+                8,
+                format!("unsupported format version {version}"),
+            )]);
         }
+        (version, 1usize)
+    } else if first.text.starts_with("format 1") || first.text.starts_with("function ") {
+        return super::legacy::parse_v1(source).map_err(|error| vec![error.into_parse()]);
+    } else if first.text.starts_with("func ") {
+        (2u32, 0usize)
+    } else {
         return Err(vec![ParseError::at(
             first.number,
             1,
             "expected `reflow <version>` header",
         )]);
-    }
-    let version = first.text[7..].trim().parse::<u32>().map_err(|_| {
-        vec![ParseError::at(first.number, 8, "format version must be an integer")]
-    })?;
-    if version != 2 {
-        return Err(vec![ParseError::at(
-            first.number,
-            8,
-            format!("unsupported format version {version}"),
-        )]);
-    }
+    };
 
     let mut program = Program {
         format_version: version,
@@ -77,7 +85,7 @@ pub fn parse_program(source: &str) -> Result<Program, Vec<ParseError>> {
         metadata: BTreeMap::new(),
     };
     let mut errors = Vec::new();
-    let mut cursor = 1usize;
+    let mut cursor = cursor_start;
     while cursor < lines.len() {
         let line = &lines[cursor];
         if let Some(rest) = line.text.strip_prefix("meta ") {
@@ -120,19 +128,44 @@ fn parse_function(lines: &[Line<'_>], cursor: &mut usize) -> Result<Function, Ve
     }
     let parameters = parse_parameters(&text[open + 1..close], header.number, &mut errors);
     let tail = text[close + 1..].trim();
-    let Some((return_text, entry_text)) = tail
-        .strip_prefix("-> ")
-        .and_then(|rest| rest.split_once(" entry "))
-    else {
+    let Some(arrow_rest) = tail.strip_prefix("-> ") else {
         *cursor += 1;
         return Err(vec![ParseError::at(
             header.number,
             close + 2,
-            "expected `-> <type> entry <block> {`",
+            "expected `-> <type> [integer=<strict|wrap>] entry <block> {`",
         )]);
     };
-    let return_type = parse_type(return_text.trim(), header.number, &mut errors);
-    let entry_token = entry_text.trim().trim_end_matches('{').trim();
+    let Some((return_text, entry_text)) = arrow_rest.split_once(" entry ") else {
+        *cursor += 1;
+        return Err(vec![ParseError::at(
+            header.number,
+            close + 2,
+            "expected `-> <type> [integer=<strict|wrap>] entry <block> {`",
+        )]);
+    };
+    // The return type is the first token of the return section; every other
+    // `key=value` token in either section is a function header attribute.
+    let mut return_tokens = return_text.split_whitespace();
+    let return_type_text = return_tokens.next().unwrap_or("").trim_end_matches('{');
+    let return_type = parse_type(return_type_text, header.number, &mut errors);
+    let mut integer_rule = IntegerRule::default();
+    for token in return_tokens.chain(entry_text.split_whitespace()) {
+        let token = token.trim_end_matches('{');
+        if let Some(rule) = parse_rule_attribute(token, header.number, &mut errors) {
+            integer_rule = rule;
+            continue;
+        }
+        // Tolerate a bare rule keyword, e.g. `-> i64 wrap entry b0 {`.
+        if let Some(rule) = IntegerRule::parse(token) {
+            integer_rule = rule;
+        }
+    }
+    let entry_token = entry_text
+        .split_whitespace()
+        .next()
+        .unwrap_or("")
+        .trim_end_matches('{');
     let entry = parse_block_id(entry_token, header.number, &mut errors);
     *cursor += 1;
 
@@ -181,11 +214,66 @@ fn parse_function(lines: &[Line<'_>], cursor: &mut usize) -> Result<Function, Ve
             name,
             parameters,
             return_type,
+            integer_rule,
             entry,
             blocks,
         })
     } else {
         Err(errors)
+    }
+}
+
+/// Parses a `key=value` function-header attribute.  Returns `None` for plain
+/// tokens (block ids, the opening brace).  Unknown attribute keys and unknown
+/// rule values are recorded as parse errors so typos never silently change
+/// arithmetic behavior.
+fn parse_rule_attribute(
+    token: &str,
+    line: usize,
+    errors: &mut Vec<ParseError>,
+) -> Option<IntegerRule> {
+    let Some((key, value)) = token.split_once('=') else {
+        return None;
+    };
+    let key = key.trim().to_ascii_lowercase();
+    let is_rule_key = matches!(
+        key.as_str(),
+        "integer"
+            | "integer-rule"
+            | "integer_rule"
+            | "int"
+            | "int-rule"
+            | "int_rule"
+            | "arith"
+            | "arithmetic"
+            | "arithmetic-rule"
+            | "arithmetic_rule"
+            | "overflow"
+            | "overflow-rule"
+            | "overflow_rule"
+            | "contract"
+            | "arithmetic-contract"
+            | "arithmetic_contract"
+            | "math"
+    );
+    if !is_rule_key {
+        errors.push(ParseError::at(
+            line,
+            1,
+            format!("unexpected function header attribute `{token}`"),
+        ));
+        return None;
+    }
+    match IntegerRule::parse(value) {
+        Some(rule) => Some(rule),
+        None => {
+            errors.push(ParseError::at(
+                line,
+                1,
+                format!("unknown integer rule `{value}`; expected `strict` or `wrap`"),
+            ));
+            None
+        }
     }
 }
 

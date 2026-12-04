@@ -2,8 +2,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::fmt::{self, Write};
 
 use crate::ir::{
-    BinaryOp, Block, BlockId, Function, Instruction, Opcode, Parameter, Phi, PhiIncoming,
-    Program, SourceSpan, Terminator, Type, ValueId,
+    BinaryOp, Block, BlockId, Function, Instruction, IntegerRule, Opcode, Parameter, Phi,
+    PhiIncoming, Program, SourceSpan, Terminator, Type, ValueId,
 };
 
 use super::ParseError;
@@ -83,7 +83,9 @@ pub fn parse_v1(source: &str) -> Result<Program, LegacyError> {
         for (index, raw) in raw_blocks.into_iter().enumerate() {
             blocks.push(convert_block(raw, BlockId(index as u32), &labels)?);
         }
-        functions.push(Function { name: name.trim().to_string(), parameters: Vec::<Parameter>::new(), return_type: Type::I64, entry, blocks });
+        // v1 files predate per-function integer rules; they always ran the
+        // checked signed arithmetic, so migration keeps `Strict`.
+        functions.push(Function { name: name.trim().to_string(), parameters: Vec::<Parameter>::new(), return_type: Type::I64, integer_rule: IntegerRule::Strict, entry, blocks });
     }
     Ok(Program { format_version: 2, functions, metadata: BTreeMap::from([("migrated_from".to_string(), "1".to_string())]) })
 }
@@ -150,6 +152,18 @@ fn convert_block(raw: LegacyBlock, id: BlockId, labels: &HashMap<String, BlockId
 pub fn format_v1(program: &Program) -> Result<String, LegacyError> {
     let mut out = String::from("format 1\n");
     for function in &program.functions {
+        // v1 has no per-function integer-rule attribute; emitting a wrapping
+        // function would silently downgrade it to the checked semantics on
+        // re-migration.  Refuse instead of losing the contract.
+        if function.integer_rule != IntegerRule::Strict {
+            return Err(error(
+                0,
+                format!(
+                    "v1 cannot represent integer rule `{}` on function `{}`; use the v2 `.rir` format to preserve it",
+                    function.integer_rule, function.name
+                ),
+            ));
+        }
         if !function.parameters.is_empty() { return Err(error(0, "v1 cannot represent parameters")); }
         let names = function.blocks.iter().map(|block| (block.id, block.name.as_str())).collect::<BTreeMap<_, _>>();
         writeln!(&mut out, "function {}", function.name).unwrap();

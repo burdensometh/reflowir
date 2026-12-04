@@ -1,0 +1,74 @@
+reflow 2
+meta purpose=per-function-integer-contracts
+
+# ReflowIR lets one file mix integer rules.  Every function header declares
+# its own contract with `integer=strict` (checked overflow trap, the
+# historical default) or `integer=wrap` (two's-complement wrapping).
+# Files that omit the attribute keep the old checked behavior.
+#
+# Try:
+#   cargo run -- run examples/integer-contracts.rir wrap_add 9223372036854775807
+#     -> integer_rule=wrap, return=Some(-9223372036854775808)
+#   cargo run -- run examples/integer-contracts.rir strict_add 9223372036854775807
+#     -> error: ArithmeticOverflow
+#   cargo run -- run examples/integer-contracts.rir wrap_div_zero 42
+#     -> error: DivisionByZero (still a dedicated trap under wrap)
+#   cargo run -- compare examples/contract-strict.rir examples/contract-wrap.rir
+
+func main() -> i64 integer=wrap entry b0 {
+  block b0 "entry":
+    %0:i64 = const 9223372036854775807
+    %1:i64 = const 1
+    %2:i64 = add %0, %1
+    print %2
+    return %2
+}
+
+# Wrapping contract: i64::MAX + 1 wraps to i64::MIN.
+func wrap_add(%0:i64) -> i64 integer=wrap entry b0 {
+  block b0 "entry":
+    %1:i64 = const 1
+    %2:i64 = add %0, %1
+    return %2
+}
+
+# Strict contract, declared explicitly: overflow is an ArithmeticOverflow trap.
+func strict_add(%0:i64) -> i64 integer=strict entry b0 {
+  block b0 "entry":
+    %1:i64 = const 1
+    %2:i64 = add %0, %1
+    return %2
+}
+
+# No `integer=` attribute: old files omit the rule and run the historical
+# checked signed arithmetic.
+func legacy_add(%0:i64) -> i64 entry b0 {
+  block b0 "entry":
+    %1:i64 = const 1
+    %2:i64 = add %0, %1
+    return %2
+}
+
+# Wrap mode still reports division by zero as its own error.
+func wrap_div_zero(%0:i64) -> i64 integer=wrap entry b0 {
+  block b0 "entry":
+    %1:i64 = const 0
+    %2:i64 = div %0, %1
+    return %2
+}
+
+# Wrap mode still reports an illegal shift amount (outside 0..=63).
+func wrap_bad_shift(%0:i64) -> i64 integer=wrap entry b0 {
+  block b0 "entry":
+    %1:i64 = const 64
+    %2:i64 = shl %0, %1
+    return %2
+}
+
+# The signed division overflow edge wraps under the wrap contract.
+func wrap_min_div(%0:i64) -> i64 integer=wrap entry b0 {
+  block b0 "entry":
+    %1:i64 = const -1
+    %2:i64 = div %0, %1
+    return %2
+}

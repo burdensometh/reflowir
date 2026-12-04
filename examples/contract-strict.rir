@@ -1,0 +1,13 @@
+reflow 2
+meta purpose=contract-compare-strict
+
+# Same overflowing constant expression as contract-wrap.rir, but this
+# function declares the strict checked contract: `i64::MAX + 1` traps with
+# ArithmeticOverflow instead of wrapping to i64::MIN.
+func main() -> i64 integer=strict entry b0 {
+  block b0 "entry":
+    %0:i64 = const 9223372036854775807
+    %1:i64 = const 1
+    %2:i64 = add %0, %1
+    return %2
+}

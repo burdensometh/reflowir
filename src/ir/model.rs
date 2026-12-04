@@ -50,6 +50,78 @@ impl fmt::Display for Type {
     }
 }
 
+/// The integer arithmetic contract a single function obeys.
+///
+/// The rule is part of the [`Function`] itself (and therefore of every saved
+/// program text and every independently extracted function), never a global
+/// execution setting: one IR file may mix wrapping and strict functions.
+///
+/// * [`IntegerRule::Strict`] is checked signed i64 arithmetic.  Overflow of
+///   `add`/`sub`/`mul` and of the `i64::MIN / -1` division edge raises
+///   [`crate::execute::ExecutionError::ArithmeticOverflow`].  This is the
+///   historical ReflowIR behavior and the default for files whose function
+///   header omits the rule (including migrated v1 files).
+/// * [`IntegerRule::Wrap`] uses wrapping two's-complement i64 arithmetic:
+///   overflow wraps modulo 2^64 (for example `i64::MAX + 1 == i64::MIN` and
+///   `i64::MIN / -1 == i64::MIN`).
+///
+/// Division/remainder by zero and shift amounts outside `0..=63` are *not*
+/// governed by the rule: they remain distinct `DivisionByZero` /
+/// `InvalidShift` traps in both contracts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum IntegerRule {
+    /// Checked signed arithmetic; overflow is a trap.  Default and the
+    /// behavior used by old files that omit the rule.
+    #[default]
+    Strict,
+    /// Wrapping two's-complement arithmetic; overflow wraps modulo 2^64.
+    Wrap,
+}
+
+impl IntegerRule {
+    /// Canonical textual token used by the printer and accepted by the parser.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Strict => "strict",
+            Self::Wrap => "wrap",
+        }
+    }
+
+    /// Human-readable description of the contract, used by differential
+    /// reports and diagnostics.
+    pub fn description(self) -> &'static str {
+        match self {
+            Self::Strict => "checked signed i64 arithmetic (overflow traps)",
+            Self::Wrap => "wrapping two's-complement i64 arithmetic (overflow wraps modulo 2^64)",
+        }
+    }
+
+    /// Parses the header attribute value.  A small set of historical/alias
+    /// spellings is accepted so extracted or hand-written files stay usable;
+    /// the printer always emits the canonical [`Self::as_str`] form.
+    pub fn parse(text: &str) -> Option<Self> {
+        match text.trim().to_ascii_lowercase().as_str() {
+            "strict" | "checked" | "checked-signed" | "checked_signed" | "checked-arithmetic"
+            | "checked_arithmetic" | "safe" | "trapping" | "trap" => Some(Self::Strict),
+            "wrap" | "wrapping" | "wrap-around" | "wrap_around" | "wraparound"
+            | "overflow-wrap" | "overflow_wrap" | "wrapping-signed" | "wrapping_signed"
+            | "twos-complement" | "two's-complement" | "mod-2^64" => Some(Self::Wrap),
+            _ => None,
+        }
+    }
+
+    /// `true` when the function wraps on overflow.
+    pub fn is_wrapping(self) -> bool {
+        matches!(self, Self::Wrap)
+    }
+}
+
+impl fmt::Display for IntegerRule {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SourceSpan {
     pub line: u32,
@@ -396,6 +468,11 @@ pub struct Function {
     pub name: String,
     pub parameters: Vec<Parameter>,
     pub return_type: Type,
+    /// The integer arithmetic contract this function executes and optimizes
+    /// under.  Persisted in the function header so save/reopen and standalone
+    /// extraction preserve it.  Old files omit the attribute and default to
+    /// [`IntegerRule::Strict`], preserving the historical checked behavior.
+    pub integer_rule: IntegerRule,
     pub entry: BlockId,
     pub blocks: Vec<Block>,
 }

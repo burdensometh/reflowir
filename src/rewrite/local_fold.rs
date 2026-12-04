@@ -1,11 +1,18 @@
 use std::collections::BTreeMap;
 
-use crate::ir::{BinaryOp, Function, Opcode, Terminator, ValueId};
+use crate::ir::{fold_integer_constant, Function, Opcode, Terminator, ValueId};
 
 use super::{Pass, PassContext, PassError};
 
 /// Folds expressions whose operands are constants in the same block.  This is
 /// intentionally local and does not claim sparse conditional propagation.
+///
+/// Folding uses the *function's own* integer rule (see
+/// [`crate::ir::IntegerRule`]) via the shared arithmetic core, so a
+/// wrapping function folds `i64::MAX + 1` to `i64::MIN` while a strict
+/// function leaves the overflowing instruction untouched (the interpreter then
+/// raises `ArithmeticOverflow`).  Folding never crosses functions, so a
+/// constant folded under one contract can never be reused by another.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct LocalConstantFolding;
 
@@ -19,6 +26,9 @@ impl Pass for LocalConstantFolding {
         function: &mut Function,
         context: &mut PassContext,
     ) -> Result<bool, PassError> {
+        // The contract is fixed for this function and never mutated by the
+        // pass; reading it once makes the mode used for every fold explicit.
+        let rule = function.integer_rule;
         let mut folded = 0usize;
         let mut branches = 0usize;
         for block in &mut function.blocks {
@@ -36,7 +46,7 @@ impl Pass for LocalConstantFolding {
                         constants.get(lhs).copied(),
                         constants.get(rhs).copied(),
                     ) {
-                        (Some(left), Some(right)) => fold_binary(op, left, right),
+                        (Some(left), Some(right)) => fold_integer_constant(rule, op, left, right),
                         _ => None,
                     },
                     Opcode::Select {
@@ -81,35 +91,15 @@ impl Pass for LocalConstantFolding {
             context.record(
                 &function.name,
                 self.name(),
-                format!("folded {folded} values and {branches} branches"),
+                format!(
+                    "folded {folded} values and {branches} branches under {} rule",
+                    rule
+                ),
             );
             Ok(true)
         } else {
             Ok(false)
         }
-    }
-}
-
-fn fold_binary(op: &BinaryOp, left: i64, right: i64) -> Option<i64> {
-    let boolean = |value: bool| if value { 1 } else { 0 };
-    match op {
-        BinaryOp::Add => left.checked_add(right),
-        BinaryOp::Sub => left.checked_sub(right),
-        BinaryOp::Mul => left.checked_mul(right),
-        BinaryOp::Div => left.checked_div(right),
-        BinaryOp::Rem => left.checked_rem(right),
-        BinaryOp::Eq => Some(boolean(left == right)),
-        BinaryOp::Ne => Some(boolean(left != right)),
-        BinaryOp::Lt => Some(boolean(left < right)),
-        BinaryOp::Le => Some(boolean(left <= right)),
-        BinaryOp::Gt => Some(boolean(left > right)),
-        BinaryOp::Ge => Some(boolean(left >= right)),
-        BinaryOp::And => Some(left & right),
-        BinaryOp::Or => Some(left | right),
-        BinaryOp::Xor => Some(left ^ right),
-        BinaryOp::Shl if (0..64).contains(&right) => left.checked_shl(right as u32),
-        BinaryOp::Shr if (0..64).contains(&right) => left.checked_shr(right as u32),
-        BinaryOp::Shl | BinaryOp::Shr => None,
     }
 }
 
