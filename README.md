@@ -17,3 +17,11 @@ cargo run -- compare examples/diamond.rir examples/diamond.rir main
 
 The interpreter uses checked signed arithmetic, parallel phi assignment, a step budget, a bounded cell memory, and explicit host calls. Rewrite passes validate after each change and can differentially execute before/after functions. No network, native code generation, binary parsing, exploit surface, or host escape behavior is included.
 
+## Rewrite transactions
+
+The rewrite layer is built on one unified `rewrite::RewriteTransaction`. A transaction bundles the candidate `Function`, the `PassContext` change records/counters, and any number of `rewrite::DerivedIndex` side indexes (CFG views, numbering tables, future auxiliary indexes); all three commit or roll back together at a savepoint boundary. IR edits go through journaled mutators (`replace_opcode`, `set_terminator`, `rewrite_operands`, `retain_instructions`, ...) that record inverse actions, so a failed nested unit is undone LIFO without cloning the whole function per pass; change records truncate to the savepoint offset and indexes restore from checkpoints (or are unregistered if introduced inside the rolled-back unit).
+
+`Pipeline::run` opens one borrowed transaction and wraps every registered pass in its own savepoint: the pass's candidate is checked (post-pass validation and optional differential comparison) before the savepoint commits, so an incomplete candidate is never observable, and a failing pass rolls back only its own edits while earlier committed passes and the deterministic registration-order `PassReport` list survive. Nested composition is available directly via `RewriteTransaction::checkpoint`/`rollback_to` and `RewriteTransaction::run_nested`.
+
+Migration is incremental: the original `Pass` trait (`run(&mut Function, &mut PassContext)`) and `Pipeline::push` keep working; legacy steps use a full IR checkpoint at their boundary. New passes implement `rewrite::TxPass` (`run_tx(&mut RewriteTransaction)`) and register with `Pipeline::push_tx`, getting clone-free journaled rollback and coordinated indexes. The built-in canonicalization, GVN, DCE, CFG simplification, and local folding passes implement both interfaces; the engine's default pipeline uses the transaction-native path.
+

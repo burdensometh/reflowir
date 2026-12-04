@@ -1,7 +1,8 @@
 use std::collections::BTreeMap;
 
-use crate::ir::{BinaryOp, Function, Opcode, Terminator, ValueId};
+use crate::ir::{BinaryOp, BlockId, Opcode, Terminator, ValueId};
 
+use super::transaction::{run_legacy, RewriteTransaction, TxPass};
 use super::{Pass, PassContext, PassError};
 
 /// Folds expressions whose operands are constants in the same block.  This is
@@ -16,29 +17,47 @@ impl Pass for LocalConstantFolding {
 
     fn run(
         &self,
-        function: &mut Function,
+        function: &mut crate::ir::Function,
         context: &mut PassContext,
     ) -> Result<bool, PassError> {
+        run_legacy(self, function, context)
+    }
+}
+
+impl TxPass for LocalConstantFolding {
+    fn name(&self) -> &'static str {
+        "local-constant-folding"
+    }
+
+    fn run_tx(&self, tx: &mut RewriteTransaction<'_>) -> Result<bool, PassError> {
         let mut folded = 0usize;
         let mut branches = 0usize;
-        for block in &mut function.blocks {
+        let block_ids: Vec<BlockId> = tx.function().blocks.iter().map(|block| block.id).collect();
+        for block_id in block_ids {
             let mut constants = BTreeMap::<ValueId, i64>::new();
-            for instruction in &mut block.instructions {
-                let replacement = match &instruction.opcode {
+            let instruction_count = tx.function().block(block_id).unwrap().instructions.len();
+            for index in 0..instruction_count {
+                // Snapshot the opcode/result before applying a journaled edit;
+                // the local `constants` map carries the same forward state the
+                // in-place legacy pass maintained.
+                let opcode = tx.function().block(block_id).unwrap().instructions[index]
+                    .opcode
+                    .clone();
+                let result = tx.function().block(block_id).unwrap().instructions[index].result;
+                let replacement = match &opcode {
                     Opcode::Const(value) => {
-                        if let Some(result) = instruction.result {
+                        if let Some(result) = result {
                             constants.insert(result, *value);
                         }
                         None
                     }
                     Opcode::Copy(value) => constants.get(value).copied(),
-                    Opcode::Binary { op, lhs, rhs } => match (
-                        constants.get(lhs).copied(),
-                        constants.get(rhs).copied(),
-                    ) {
-                        (Some(left), Some(right)) => fold_binary(op, left, right),
-                        _ => None,
-                    },
+                    Opcode::Binary { op, lhs, rhs } => {
+                        match (constants.get(lhs).copied(), constants.get(rhs).copied()) {
+                            (Some(left), Some(right)) => fold_binary(op, left, right),
+                            _ => None,
+                        }
+                    }
                     Opcode::Select {
                         condition,
                         when_true,
@@ -50,25 +69,26 @@ impl Pass for LocalConstantFolding {
                     },
                     _ => None,
                 };
-                if let (Some(result), Some(value)) = (instruction.result, replacement) {
-                    instruction.opcode = Opcode::Const(value);
+                if let (Some(result), Some(value)) = (result, replacement) {
+                    tx.replace_opcode(block_id, index, Opcode::Const(value));
                     constants.insert(result, value);
                     folded += 1;
                 }
             }
+            let terminator = tx.function().block(block_id).unwrap().terminator.clone();
             if let Terminator::Branch {
                 condition,
                 then_block,
                 else_block,
-            } = block.terminator.clone()
+            } = terminator
             {
                 match constants.get(&condition) {
                     Some(0) => {
-                        block.terminator = Terminator::Jump(else_block);
+                        tx.set_terminator(block_id, Terminator::Jump(else_block));
                         branches += 1;
                     }
                     Some(1) => {
-                        block.terminator = Terminator::Jump(then_block);
+                        tx.set_terminator(block_id, Terminator::Jump(then_block));
                         branches += 1;
                     }
                     _ => {}
@@ -76,11 +96,10 @@ impl Pass for LocalConstantFolding {
             }
         }
         if folded + branches > 0 {
-            context.increment("local_constants_folded", folded as u64);
-            context.increment("local_branches_folded", branches as u64);
-            context.record(
-                &function.name,
-                self.name(),
+            tx.increment("local_constants_folded", folded as u64);
+            tx.increment("local_branches_folded", branches as u64);
+            tx.record_here(
+                TxPass::name(self),
                 format!("folded {folded} values and {branches} branches"),
             );
             Ok(true)
@@ -112,4 +131,3 @@ fn fold_binary(op: &BinaryOp, left: i64, right: i64) -> Option<i64> {
         BinaryOp::Shl | BinaryOp::Shr => None,
     }
 }
-

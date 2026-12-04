@@ -1,0 +1,9 @@
+(function() {
+    var implementors = Object.fromEntries([["reflowir",[["impl <a class=\"trait\" href=\"https://doc.rust-lang.org/1.89.0/core/error/trait.Error.html\" title=\"trait core::error::Error\">Error</a> for <a class=\"enum\" href=\"reflowir/execute/enum.ExecutionError.html\" title=\"enum reflowir::execute::ExecutionError\">ExecutionError</a>"],["impl <a class=\"trait\" href=\"https://doc.rust-lang.org/1.89.0/core/error/trait.Error.html\" title=\"trait core::error::Error\">Error</a> for <a class=\"enum\" href=\"reflowir/rewrite/enum.PassError.html\" title=\"enum reflowir::rewrite::PassError\">PassError</a>"],["impl <a class=\"trait\" href=\"https://doc.rust-lang.org/1.89.0/core/error/trait.Error.html\" title=\"trait core::error::Error\">Error</a> for <a class=\"enum\" href=\"reflowir/service/enum.EngineError.html\" title=\"enum reflowir::service::EngineError\">EngineError</a>"],["impl <a class=\"trait\" href=\"https://doc.rust-lang.org/1.89.0/core/error/trait.Error.html\" title=\"trait core::error::Error\">Error</a> for <a class=\"enum\" href=\"reflowir/service/enum.ProtocolError.html\" title=\"enum reflowir::service::ProtocolError\">ProtocolError</a>"],["impl <a class=\"trait\" href=\"https://doc.rust-lang.org/1.89.0/core/error/trait.Error.html\" title=\"trait core::error::Error\">Error</a> for <a class=\"struct\" href=\"reflowir/parse/struct.LegacyError.html\" title=\"struct reflowir::parse::LegacyError\">LegacyError</a>"],["impl <a class=\"trait\" href=\"https://doc.rust-lang.org/1.89.0/core/error/trait.Error.html\" title=\"trait core::error::Error\">Error</a> for <a class=\"struct\" href=\"reflowir/parse/struct.ParseError.html\" title=\"struct reflowir::parse::ParseError\">ParseError</a>"]]]]);
+    if (window.register_implementors) {
+        window.register_implementors(implementors);
+    } else {
+        window.pending_implementors = implementors;
+    }
+})()
+//{"start":57,"fragment_lengths":[1674]}

@@ -51,7 +51,11 @@ impl Engine {
             pipeline.verification = self.options.verification.clone();
             pipeline.comparison = self.options.comparison.clone();
             pipeline.compare_each = self.options.prove_rewrites;
-            pipeline.push(Canonicalize).push(GlobalValueNumbering).push(DeadCodeElimination::default()).push(SimplifyCfg).push(Canonicalize);
+            // Built-in passes are transaction-native: each step runs in a
+            // journaled savepoint, so rollback tracks the edits instead of
+            // cloning the whole function per pass.  Legacy `Pass` impls still
+            // register via `Pipeline::push` and migrate incrementally.
+            pipeline.push_tx(Canonicalize).push_tx(GlobalValueNumbering).push_tx(DeadCodeElimination::default()).push_tx(SimplifyCfg).push_tx(Canonicalize);
             let function_reports = pipeline.run(function).map_err(EngineError::Rewrite)?;
             reports.push((function.name.clone(), function_reports));
         }

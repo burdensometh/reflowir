@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["DiagnosticCode","Severity"],"fn":["validate_function","validate_program"],"struct":["Diagnostic","ValidationReport","VerificationOptions"]};
