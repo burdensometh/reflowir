@@ -44,6 +44,7 @@ impl Pass for Canonicalize {
             }
         }
         if !replacements.is_empty() {
+            absorb_merged_origins(function, &replacements);
             rewrite_operands(function, &replacements);
             for block in &mut function.blocks {
                 block.phis.retain(|phi| !replacements.contains_key(&phi.result));
@@ -54,6 +55,31 @@ impl Pass for Canonicalize {
             context.record(&function.name, self.name(), format!("replaced {} identity values", replacements.len()));
         }
         Ok(changed)
+    }
+}
+
+/// Every value a rewrite merges away keeps a voice: the provenance of each
+/// replaced definition is absorbed into the definition of the value that
+/// survives it, so later diagnostics name both the primary source and the
+/// related sources.  Replacement chains are resolved to the final survivor.
+pub(crate) fn absorb_merged_origins(function: &mut Function, replacements: &BTreeMap<ValueId, ValueId>) {
+    let mut absorbed = Vec::new();
+    for (replaced, survivor) in replacements {
+        let mut target = *survivor;
+        let mut steps = 0usize;
+        while let Some(next) = replacements.get(&target) {
+            if *next == target || steps > replacements.len() { break; }
+            target = *next;
+            steps += 1;
+        }
+        if target == *replaced { continue; }
+        let Some(origin) = function.definition_origin(*replaced).cloned() else { continue; };
+        absorbed.push((target, origin));
+    }
+    for (target, origin) in absorbed {
+        if let Some(survivor) = function.definition_origin_mut(target) {
+            survivor.absorb(&origin);
+        }
     }
 }
 

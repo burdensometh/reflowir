@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{
-    Block, BlockId, Function, Instruction, Parameter, Phi, PhiIncoming, Program, SourceSpan,
+    Block, BlockId, Function, Instruction, Origin, Parameter, Phi, PhiIncoming, Program,
     Terminator, Type, ValueId,
 };
 
@@ -52,7 +52,8 @@ struct PendingBlock {
     phis: Vec<Phi>,
     instructions: Vec<Instruction>,
     terminator: Option<Terminator>,
-    span: SourceSpan,
+    origin: Origin,
+    terminator_origin: Origin,
 }
 
 pub struct FunctionBuilder {
@@ -98,6 +99,7 @@ impl FunctionBuilder {
             value,
             ty,
             name: None,
+            origin: Origin::UNKNOWN,
         });
         Ok(self)
     }
@@ -139,7 +141,8 @@ impl FunctionBuilder {
                 phis: Vec::new(),
                 instructions: Vec::new(),
                 terminator: None,
-                span: SourceSpan::UNKNOWN,
+                origin: Origin::UNKNOWN,
+                terminator_origin: Origin::UNKNOWN,
             },
         );
         self.order.push(id);
@@ -171,9 +174,9 @@ impl FunctionBuilder {
             ty,
             incoming: incoming
                 .into_iter()
-                .map(|(predecessor, value)| PhiIncoming { predecessor, value })
+                .map(|(predecessor, value)| PhiIncoming::new(predecessor, value))
                 .collect(),
-            span: SourceSpan::UNKNOWN,
+            origin: Origin::UNKNOWN,
         });
         Ok(self)
     }
@@ -220,7 +223,8 @@ impl FunctionBuilder {
                         .terminator
                         .clone()
                         .unwrap_or(Terminator::Trap(9001)),
-                    span: pending.span,
+                    origin: pending.origin.clone(),
+                    terminator_origin: pending.terminator_origin.clone(),
                 }
             })
             .collect();

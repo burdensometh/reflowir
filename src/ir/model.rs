@@ -71,6 +71,68 @@ impl SourceSpan {
             length: length as u32,
         }
     }
+
+    pub fn is_unknown(&self) -> bool {
+        *self == Self::UNKNOWN
+    }
+}
+
+impl fmt::Display for SourceSpan {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}:{}", self.line, self.column)
+    }
+}
+
+/// The provenance of one IR node: where it came from in the author's source.
+///
+/// `primary` is the line/column of the node in the original input text.
+/// `related` collects the origins of nodes that were merged into this one (or
+/// deleted in its favor) by rewrite passes, so a diagnostic anchored here can
+/// still name every original site the node speaks for.
+///
+/// Provenance is author-side metadata.  It is carried next to the IR but never
+/// participates in program semantics: execution, value numbering, and the
+/// behavioral equivalence oracle all ignore it, and it is printed as comments
+/// rather than as program metadata.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Origin {
+    pub primary: SourceSpan,
+    pub related: Vec<SourceSpan>,
+}
+
+impl Origin {
+    pub const UNKNOWN: Self = Self {
+        primary: SourceSpan::UNKNOWN,
+        related: Vec::new(),
+    };
+
+    pub fn new(primary: SourceSpan) -> Self {
+        Self {
+            primary,
+            related: Vec::new(),
+        }
+    }
+
+    pub fn is_unknown(&self) -> bool {
+        self.primary.is_unknown() && self.related.is_empty()
+    }
+
+    /// Absorbs the provenance of a node that was merged into (or deleted in
+    /// favor of) this one.  The absorbed primary and its own related spans
+    /// become related spans here, preserving first-seen order without
+    /// duplicates so repeated passes reach a fixed point.
+    pub fn absorb(&mut self, absorbed: &Origin) {
+        let mut candidates = Vec::with_capacity(absorbed.related.len() + 1);
+        if !absorbed.primary.is_unknown() {
+            candidates.push(absorbed.primary);
+        }
+        candidates.extend(absorbed.related.iter().copied());
+        for span in candidates {
+            if span != self.primary && !self.related.contains(&span) {
+                self.related.push(span);
+            }
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -287,7 +349,7 @@ pub struct Instruction {
     pub result: Option<ValueId>,
     pub ty: Type,
     pub opcode: Opcode,
-    pub span: SourceSpan,
+    pub origin: Origin,
 }
 
 impl Instruction {
@@ -297,13 +359,17 @@ impl Instruction {
             result,
             ty,
             opcode,
-            span: SourceSpan::UNKNOWN,
+            origin: Origin::UNKNOWN,
         }
     }
 
-    pub fn with_span(mut self, span: SourceSpan) -> Self {
-        self.span = span;
+    pub fn with_origin(mut self, origin: Origin) -> Self {
+        self.origin = origin;
         self
+    }
+
+    pub fn with_span(self, span: SourceSpan) -> Self {
+        self.with_origin(Origin::new(span))
     }
 }
 
@@ -311,6 +377,17 @@ impl Instruction {
 pub struct PhiIncoming {
     pub predecessor: BlockId,
     pub value: ValueId,
+    pub origin: Origin,
+}
+
+impl PhiIncoming {
+    pub fn new(predecessor: BlockId, value: ValueId) -> Self {
+        Self {
+            predecessor,
+            value,
+            origin: Origin::UNKNOWN,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -318,36 +395,99 @@ pub struct Phi {
     pub result: ValueId,
     pub ty: Type,
     pub incoming: Vec<PhiIncoming>,
-    pub span: SourceSpan,
+    pub origin: Origin,
+}
+
+/// One outgoing control-flow edge of a terminator.  The edge carries its own
+/// provenance so a diagnostic can point at the exact target token in the
+/// author's source, and so retargeting rewrites can record where the edge
+/// used to lead.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Edge {
+    pub target: BlockId,
+    pub origin: Origin,
+}
+
+impl Edge {
+    pub fn new(target: BlockId) -> Self {
+        Self {
+            target,
+            origin: Origin::UNKNOWN,
+        }
+    }
+
+    pub fn with_origin(mut self, origin: Origin) -> Self {
+        self.origin = origin;
+        self
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Terminator {
-    Jump(BlockId),
+    Jump(Edge),
     Branch {
         condition: ValueId,
-        then_block: BlockId,
-        else_block: BlockId,
+        then_edge: Edge,
+        else_edge: Edge,
     },
     Return(Option<ValueId>),
     Trap(i64),
 }
 
 impl Terminator {
+    pub fn jump(target: BlockId) -> Self {
+        Self::Jump(Edge::new(target))
+    }
+
+    pub fn branch(condition: ValueId, then_block: BlockId, else_block: BlockId) -> Self {
+        Self::Branch {
+            condition,
+            then_edge: Edge::new(then_block),
+            else_edge: Edge::new(else_block),
+        }
+    }
+
     pub fn successors(&self) -> Vec<BlockId> {
         match self {
-            Self::Jump(target) => vec![*target],
+            Self::Jump(edge) => vec![edge.target],
             Self::Branch {
-                then_block,
-                else_block,
+                then_edge,
+                else_edge,
                 ..
             } => {
-                if then_block == else_block {
-                    vec![*then_block]
+                if then_edge.target == else_edge.target {
+                    vec![then_edge.target]
                 } else {
-                    vec![*then_block, *else_block]
+                    vec![then_edge.target, else_edge.target]
                 }
             }
+            Self::Return(_) | Self::Trap(_) => Vec::new(),
+        }
+    }
+
+    /// The outgoing edges as written: one for a jump, two (then, else) for a
+    /// branch, none for return/trap.  Parallel to the `edges` section of the
+    /// printed provenance comment.
+    pub fn edges(&self) -> Vec<&Edge> {
+        match self {
+            Self::Jump(edge) => vec![edge],
+            Self::Branch {
+                then_edge,
+                else_edge,
+                ..
+            } => vec![then_edge, else_edge],
+            Self::Return(_) | Self::Trap(_) => Vec::new(),
+        }
+    }
+
+    pub fn edges_mut(&mut self) -> Vec<&mut Edge> {
+        match self {
+            Self::Jump(edge) => vec![edge],
+            Self::Branch {
+                then_edge,
+                else_edge,
+                ..
+            } => vec![then_edge, else_edge],
             Self::Return(_) | Self::Trap(_) => Vec::new(),
         }
     }
@@ -368,7 +508,8 @@ pub struct Block {
     pub phis: Vec<Phi>,
     pub instructions: Vec<Instruction>,
     pub terminator: Terminator,
-    pub span: SourceSpan,
+    pub origin: Origin,
+    pub terminator_origin: Origin,
 }
 
 impl Block {
@@ -389,6 +530,7 @@ pub struct Parameter {
     pub value: ValueId,
     pub ty: Type,
     pub name: Option<String>,
+    pub origin: Origin,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -442,6 +584,50 @@ impl Function {
 
     pub fn max_block_id(&self) -> u32 {
         self.blocks.iter().map(|block| block.id.0).max().unwrap_or(0)
+    }
+
+    /// The provenance of the site that defines `value` (parameter, phi, or
+    /// instruction), if the value is defined in this function.
+    pub fn definition_origin(&self, value: ValueId) -> Option<&Origin> {
+        if let Some(parameter) = self.parameters.iter().find(|parameter| parameter.value == value) {
+            return Some(&parameter.origin);
+        }
+        for block in &self.blocks {
+            if let Some(phi) = block.phis.iter().find(|phi| phi.result == value) {
+                return Some(&phi.origin);
+            }
+            if let Some(instruction) = block
+                .instructions
+                .iter()
+                .find(|instruction| instruction.result == Some(value))
+            {
+                return Some(&instruction.origin);
+            }
+        }
+        None
+    }
+
+    pub fn definition_origin_mut(&mut self, value: ValueId) -> Option<&mut Origin> {
+        if let Some(parameter) = self
+            .parameters
+            .iter_mut()
+            .find(|parameter| parameter.value == value)
+        {
+            return Some(&mut parameter.origin);
+        }
+        for block in &mut self.blocks {
+            if let Some(phi) = block.phis.iter_mut().find(|phi| phi.result == value) {
+                return Some(&mut phi.origin);
+            }
+            if let Some(instruction) = block
+                .instructions
+                .iter_mut()
+                .find(|instruction| instruction.result == Some(value))
+            {
+                return Some(&mut instruction.origin);
+            }
+        }
+        None
     }
 }
 

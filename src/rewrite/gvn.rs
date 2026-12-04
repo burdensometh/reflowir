@@ -31,6 +31,7 @@ impl Pass for GlobalValueNumbering {
             }
         }
         if replacements.is_empty() { return Ok(false); }
+        super::canonicalize::absorb_merged_origins(function, &replacements);
         rewrite_operands(function, &replacements);
         for block in &mut function.blocks { block.instructions.retain(|instruction| instruction.result.map(|value| !replacements.contains_key(&value)).unwrap_or(true)); }
         context.increment("gvn_replacements", replacements.len() as u64);

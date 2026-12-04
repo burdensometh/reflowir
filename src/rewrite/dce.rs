@@ -45,12 +45,38 @@ impl Pass for DeadCodeElimination {
             }
         }
         let mut removed = 0usize;
+        let mut removed_from = Vec::new();
         for (block_index, block) in function.blocks.iter_mut().enumerate() {
             let mut index = 0usize;
-            block.instructions.retain(|_| { let keep = live_instructions.contains(&(block_index, index)); index += 1; if !keep { removed += 1; } keep });
-            block.phis.retain(|phi| { let keep = live_values.contains(&phi.result); if !keep { removed += 1; } keep });
+            block.instructions.retain(|instruction| {
+                let keep = live_instructions.contains(&(block_index, index));
+                index += 1;
+                if !keep {
+                    removed += 1;
+                    if !instruction.origin.primary.is_unknown() { removed_from.push(instruction.origin.primary); }
+                }
+                keep
+            });
+            block.phis.retain(|phi| {
+                let keep = live_values.contains(&phi.result);
+                if !keep {
+                    removed += 1;
+                    if !phi.origin.primary.is_unknown() { removed_from.push(phi.origin.primary); }
+                }
+                keep
+            });
         }
-        if removed > 0 { context.increment("dead_values_removed", removed as u64); context.record(&function.name, self.name(), format!("removed {removed} dead definitions")); }
+        if removed > 0 {
+            context.increment("dead_values_removed", removed as u64);
+            // Deleting a node must not erase its source: the change record
+            // names every original site the pass removed.
+            let mut summary = format!("removed {removed} dead definitions");
+            if !removed_from.is_empty() {
+                let sites = removed_from.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
+                summary.push_str(&format!(" (from {sites})"));
+            }
+            context.record(&function.name, self.name(), summary);
+        }
         Ok(removed > 0)
     }
 }

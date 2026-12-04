@@ -17,3 +17,11 @@ cargo run -- compare examples/diamond.rir examples/diamond.rir main
 
 The interpreter uses checked signed arithmetic, parallel phi assignment, a step budget, a bounded cell memory, and explicit host calls. Rewrite passes validate after each change and can differentially execute before/after functions. No network, native code generation, binary parsing, exploit surface, or host escape behavior is included.
 
+## Provenance
+
+Parsing records an `Origin` for every value definition (parameter, phi, instruction), every phi input, every terminator statement, and every terminator edge: the 1-based line and byte column of the token in the original input, including migrated v1 text. Formatting emits these origins as trailing `# prov ...` comments, and parsing prefers them over positions in the new text, so formatting, migrating, and rewriting never drift an existing provenance identity — a validation error always points back at the author's own input.
+
+Rewrite passes keep the mapping honest when they change the graph: merging a value (canonicalize, GVN) absorbs the removed definition's origin into the survivor's `related` list, folding a branch absorbs the dead edge's origin into the surviving edge, bypassing an empty block absorbs its jump's origin into the retargeted edge, and deleting nodes (DCE, unreachable-block removal) names the removed sites in the pass's change record. Diagnostics render the primary source plus all related sources.
+
+Provenance is author-side metadata, not program semantics: it travels as comments (never `meta` lines), and execution, value numbering, and the differential equivalence oracle ignore it entirely. A malformed `# prov` comment is ignored rather than treated as a parse error, so an annotation can never decide whether a program is valid.
+

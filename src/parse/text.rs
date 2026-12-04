@@ -2,8 +2,9 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use crate::ir::{
-    BinaryOp, Block, BlockId, Effect, Function, Instruction, Opcode, Parameter, Phi,
-    PhiIncoming, Program, SourceSpan, Terminator, Type, ValueId,
+    parse_prov_comment, BinaryOp, Block, BlockId, Edge, Effect, Function, Instruction, Opcode,
+    Origin, Parameter, Phi, PhiIncoming, Program, ProvAnnotation, SourceSpan, Terminator, Type,
+    ValueId,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -29,10 +30,35 @@ impl fmt::Display for ParseError {
 
 impl std::error::Error for ParseError {}
 
+/// One source line.  `text` is the code with comments and surrounding
+/// whitespace stripped; `offset` is the byte index where `text` starts in the
+/// raw line, so token positions inside `text` map back to 1-based source
+/// columns.  `comment` is the raw comment body, which may carry a provenance
+/// annotation emitted by a previous format.
 #[derive(Clone)]
 struct Line<'a> {
     number: usize,
     text: &'a str,
+    offset: usize,
+    comment: Option<&'a str>,
+}
+
+impl Line<'_> {
+    /// Builds a span from a byte range inside `text`.
+    fn span_at(&self, at: usize, length: usize) -> SourceSpan {
+        SourceSpan::new(self.number, self.offset + at + 1, length)
+    }
+
+    /// Locates `token` inside `text` at or after `from`, returning its byte
+    /// offset.  Tokens are searched left to right so repeated tokens (for
+    /// example two identical phi inputs) resolve in order.
+    fn find_token(&self, token: &str, from: usize) -> Option<usize> {
+        self.text.get(from..)?.find(token).map(|index| from + index)
+    }
+
+    fn provenance(&self) -> Option<ProvAnnotation> {
+        self.comment.and_then(parse_prov_comment)
+    }
 }
 
 pub fn parse_program(source: &str) -> Result<Program, Vec<ParseError>> {
@@ -40,10 +66,17 @@ pub fn parse_program(source: &str) -> Result<Program, Vec<ParseError>> {
         .lines()
         .enumerate()
         .filter_map(|(index, raw)| {
-            let text = raw.split('#').next().unwrap_or("").trim();
+            let (code, comment) = match raw.split_once('#') {
+                Some((code, comment)) => (code, Some(comment.trim())),
+                None => (raw, None),
+            };
+            let text = code.trim();
+            let offset = code.len() - code.trim_start().len();
             (!text.is_empty()).then_some(Line {
                 number: index + 1,
                 text,
+                offset,
+                comment,
             })
         })
         .collect::<Vec<_>>();
@@ -106,6 +139,7 @@ fn parse_function(lines: &[Line<'_>], cursor: &mut usize) -> Result<Function, Ve
     let header = &lines[*cursor];
     let mut errors = Vec::new();
     let text = header.text.strip_prefix("func ").unwrap_or("");
+    let header_base = header.text.len() - text.len();
     let Some(open) = text.find('(') else {
         *cursor += 1;
         return Err(vec![ParseError::at(header.number, 1, "function requires parameter list")]);
@@ -118,7 +152,16 @@ fn parse_function(lines: &[Line<'_>], cursor: &mut usize) -> Result<Function, Ve
     if name.is_empty() {
         errors.push(ParseError::at(header.number, 6, "function name is empty"));
     }
-    let parameters = parse_parameters(&text[open + 1..close], header.number, &mut errors);
+    let mut parameters = parse_parameters(header, header_base + open + 1, &text[open + 1..close], &mut errors);
+    if let Some(annotation) = header.provenance() {
+        if let Some(origins) = annotation.params {
+            if origins.len() == parameters.len() {
+                for (parameter, origin) in parameters.iter_mut().zip(origins) {
+                    parameter.origin = origin;
+                }
+            }
+        }
+    }
     let tail = text[close + 1..].trim();
     let Some((return_text, entry_text)) = tail
         .strip_prefix("-> ")
@@ -166,9 +209,46 @@ fn parse_function(lines: &[Line<'_>], cursor: &mut usize) -> Result<Function, Ve
             continue;
         };
         match parse_statement(line) {
-            Ok(Statement::Phi(phi)) => block.phis.push(phi),
-            Ok(Statement::Instruction(instruction)) => block.instructions.push(instruction),
-            Ok(Statement::Terminator(terminator)) => block.terminator = terminator,
+            Ok(Statement::Phi(mut phi)) => {
+                if let Some(annotation) = line.provenance() {
+                    if let Some(origin) = annotation.statement {
+                        phi.origin = origin;
+                    }
+                    if let Some(origins) = annotation.inputs {
+                        if origins.len() == phi.incoming.len() {
+                            for (incoming, origin) in phi.incoming.iter_mut().zip(origins) {
+                                incoming.origin = origin;
+                            }
+                        }
+                    }
+                }
+                block.phis.push(phi);
+            }
+            Ok(Statement::Instruction(mut instruction)) => {
+                if let Some(annotation) = line.provenance() {
+                    if let Some(origin) = annotation.statement {
+                        instruction.origin = origin;
+                    }
+                }
+                block.instructions.push(instruction);
+            }
+            Ok(Statement::Terminator(mut terminator, mut origin)) => {
+                if let Some(annotation) = line.provenance() {
+                    if let Some(statement) = annotation.statement {
+                        origin = statement;
+                    }
+                    if let Some(origins) = annotation.edges {
+                        let edges = terminator.edges_mut();
+                        if origins.len() == edges.len() {
+                            for (edge, edge_origin) in edges.into_iter().zip(origins) {
+                                edge.origin = edge_origin;
+                            }
+                        }
+                    }
+                }
+                block.terminator = terminator;
+                block.terminator_origin = origin;
+            }
             Err(error) => errors.push(error),
         }
         *cursor += 1;
@@ -189,20 +269,30 @@ fn parse_function(lines: &[Line<'_>], cursor: &mut usize) -> Result<Function, Ve
     }
 }
 
-fn parse_parameters(text: &str, line: usize, errors: &mut Vec<ParseError>) -> Vec<Parameter> {
+fn parse_parameters(line: &Line<'_>, base: usize, text: &str, errors: &mut Vec<ParseError>) -> Vec<Parameter> {
     if text.trim().is_empty() {
         return Vec::new();
     }
+    let mut cursor = 0usize;
     text.split(',')
         .filter_map(|item| {
-            let Some((value, ty)) = item.trim().split_once(':') else {
-                errors.push(ParseError::at(line, 1, "parameter requires value:type"));
+            let trimmed = item.trim();
+            let start = text[cursor..]
+                .find(trimmed)
+                .map(|index| cursor + index)
+                .unwrap_or(cursor);
+            cursor = start + trimmed.len();
+            let Some((value, ty)) = trimmed.split_once(':') else {
+                errors.push(ParseError::at(line.number, 1, "parameter requires value:type"));
                 return None;
             };
+            let value_text = value.trim();
+            let origin = Origin::new(line.span_at(base + start, value_text.len()));
             Some(Parameter {
-                value: parse_value_id(value.trim(), line, errors),
-                ty: parse_type(ty.trim(), line, errors),
+                value: parse_value_id(value_text, line.number, errors),
+                ty: parse_type(ty.trim(), line.number, errors),
                 name: None,
+                origin,
             })
         })
         .collect()
@@ -219,42 +309,52 @@ fn parse_block_header(line: &Line<'_>) -> Result<Block, ParseError> {
         return Err(error);
     }
     let name = unescape(name_text.trim().trim_end_matches(':').trim_matches('"'));
+    let mut origin = Origin::new(line.span_at(6, id_text.trim().len()));
+    if let Some(annotation) = line.provenance() {
+        if let Some(statement) = annotation.statement {
+            origin = statement;
+        }
+    }
     Ok(Block {
         id,
         name,
         phis: Vec::new(),
         instructions: Vec::new(),
         terminator: Terminator::Trap(9001),
-        span: SourceSpan::new(line.number, 1, line.text.len()),
+        origin,
+        terminator_origin: Origin::UNKNOWN,
     })
 }
 
 enum Statement {
     Phi(Phi),
     Instruction(Instruction),
-    Terminator(Terminator),
+    Terminator(Terminator, Origin),
 }
 
 fn parse_statement(line: &Line<'_>) -> Result<Statement, ParseError> {
     let mut errors = Vec::new();
     let text = line.text.trim();
     if text.starts_with("jump ") || text.starts_with("branch ") || text.starts_with("return") || text.starts_with("trap ") {
-        return parse_terminator(text, line.number, &mut errors).map(Statement::Terminator);
+        return parse_terminator(line, text, &mut errors)
+            .map(|(terminator, origin)| Statement::Terminator(terminator, origin));
     }
-    let (result, ty, operation) = if text.starts_with('%') {
+    let (result, result_span, ty, operation) = if text.starts_with('%') {
         let Some((binding, operation)) = text.split_once('=') else {
             return Err(ParseError::at(line.number, 1, "result instruction requires `=`"));
         };
         let Some((result, ty)) = binding.trim().split_once(':') else {
             return Err(ParseError::at(line.number, 1, "result binding requires value:type"));
         };
+        let result = result.trim();
         (
-            Some(parse_value_id(result.trim(), line.number, &mut errors)),
+            Some(parse_value_id(result, line.number, &mut errors)),
+            line.span_at(0, result.len()),
             parse_type(ty.trim(), line.number, &mut errors),
             operation.trim(),
         )
     } else {
-        (None, Type::Unit, text)
+        (None, line.span_at(0, text.len()), Type::Unit, text)
     };
     if operation.starts_with("phi ") {
         let Some(result) = result else {
@@ -263,14 +363,19 @@ fn parse_statement(line: &Line<'_>) -> Result<Statement, ParseError> {
         let list = operation[4..].trim().trim_start_matches('[').trim_end_matches(']');
         let mut incoming = Vec::new();
         if !list.is_empty() {
+            let mut cursor = line.find_token("[", 0).map(|index| index + 1).unwrap_or(0);
             for item in list.split(',') {
-                let Some((predecessor, value)) = item.trim().split_once(':') else {
+                let item = item.trim();
+                let Some((predecessor, value)) = item.split_once(':') else {
                     errors.push(ParseError::at(line.number, 1, "phi input requires block:value"));
                     continue;
                 };
+                let position = line.find_token(item, cursor).unwrap_or(cursor);
+                cursor = position + item.len();
                 incoming.push(PhiIncoming {
                     predecessor: parse_block_id(predecessor.trim(), line.number, &mut errors),
                     value: parse_value_id(value.trim(), line.number, &mut errors),
+                    origin: Origin::new(line.span_at(position, item.len())),
                 });
             }
         }
@@ -281,7 +386,7 @@ fn parse_statement(line: &Line<'_>) -> Result<Statement, ParseError> {
             result,
             ty,
             incoming,
-            span: SourceSpan::new(line.number, 1, line.text.len()),
+            origin: Origin::new(result_span),
         }));
     }
     let opcode = parse_opcode(operation, line.number, &mut errors)?;
@@ -292,7 +397,7 @@ fn parse_statement(line: &Line<'_>) -> Result<Statement, ParseError> {
         result,
         ty,
         opcode,
-        span: SourceSpan::new(line.number, 1, line.text.len()),
+        origin: Origin::new(result_span),
     }))
 }
 
@@ -352,27 +457,45 @@ fn parse_call(text: &str, line: usize, errors: &mut Vec<ParseError>) -> Result<O
     Ok(Opcode::Call { function, arguments, effect })
 }
 
-fn parse_terminator(text: &str, line: usize, errors: &mut Vec<ParseError>) -> Result<Terminator, ParseError> {
+fn parse_terminator(line: &Line<'_>, text: &str, errors: &mut Vec<ParseError>) -> Result<(Terminator, Origin), ParseError> {
+    let origin = Origin::new(line.span_at(0, text.len()));
     if let Some(target) = text.strip_prefix("jump ") {
-        return Ok(Terminator::Jump(parse_block_id(target.trim(), line, errors)));
+        let target = target.trim();
+        let position = line.find_token(target, 5).unwrap_or(5);
+        let edge = Edge::new(parse_block_id(target, line.number, errors))
+            .with_origin(Origin::new(line.span_at(position, target.len())));
+        return Ok((Terminator::Jump(edge), origin));
     }
     if let Some(rest) = text.strip_prefix("branch ") {
         let parts = rest.split(',').map(str::trim).collect::<Vec<_>>();
-        if parts.len() != 3 { return Err(ParseError::at(line, 1, "branch requires condition and two targets")); }
-        return Ok(Terminator::Branch {
-            condition: parse_value_id(parts[0], line, errors),
-            then_block: parse_block_id(parts[1], line, errors),
-            else_block: parse_block_id(parts[2], line, errors),
-        });
+        if parts.len() != 3 { return Err(ParseError::at(line.number, 1, "branch requires condition and two targets")); }
+        let mut cursor = line.find_token(parts[0], 7).map(|index| index + parts[0].len()).unwrap_or(7);
+        let mut edge = |index: usize, cursor: &mut usize| {
+            let token = parts[index];
+            let position = line.find_token(token, *cursor).unwrap_or(*cursor);
+            *cursor = position + token.len();
+            Edge::new(parse_block_id(token, line.number, errors))
+                .with_origin(Origin::new(line.span_at(position, token.len())))
+        };
+        let then_edge = edge(1, &mut cursor);
+        let else_edge = edge(2, &mut cursor);
+        return Ok((
+            Terminator::Branch {
+                condition: parse_value_id(parts[0], line.number, errors),
+                then_edge,
+                else_edge,
+            },
+            origin,
+        ));
     }
     if let Some(rest) = text.strip_prefix("return") {
         let rest = rest.trim();
-        return Ok(Terminator::Return((!rest.is_empty()).then(|| parse_value_id(rest, line, errors))));
+        return Ok((Terminator::Return((!rest.is_empty()).then(|| parse_value_id(rest, line.number, errors))), origin));
     }
     if let Some(code) = text.strip_prefix("trap ") {
-        return code.parse::<i64>().map(Terminator::Trap).map_err(|_| ParseError::at(line, 1, "trap code must be an integer"));
+        return code.parse::<i64>().map(|code| (Terminator::Trap(code), origin)).map_err(|_| ParseError::at(line.number, 1, "trap code must be an integer"));
     }
-    Err(ParseError::at(line, 1, "unknown terminator"))
+    Err(ParseError::at(line.number, 1, "unknown terminator"))
 }
 
 fn parse_values(text: &str, line: usize, errors: &mut Vec<ParseError>) -> Vec<ValueId> {
@@ -404,4 +527,3 @@ fn parse_type(text: &str, line: usize, errors: &mut Vec<ParseError>) -> Type {
 fn unescape(text: &str) -> String {
     text.replace("\\\"", "\"").replace("\\\\", "\\")
 }
-

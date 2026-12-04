@@ -58,20 +58,29 @@ impl Pass for LocalConstantFolding {
             }
             if let Terminator::Branch {
                 condition,
-                then_block,
-                else_block,
-            } = block.terminator.clone()
+                then_edge,
+                else_edge,
+            } = &block.terminator
             {
-                match constants.get(&condition) {
+                let folded_edge = match constants.get(condition) {
+                    // The surviving jump keeps the taken edge's origin and
+                    // absorbs the deleted edge's, so diagnostics anchored on
+                    // the new edge still name both original targets.
                     Some(0) => {
-                        block.terminator = Terminator::Jump(else_block);
-                        branches += 1;
+                        let mut edge = else_edge.clone();
+                        edge.origin.absorb(&then_edge.origin);
+                        Some(edge)
                     }
                     Some(1) => {
-                        block.terminator = Terminator::Jump(then_block);
-                        branches += 1;
+                        let mut edge = then_edge.clone();
+                        edge.origin.absorb(&else_edge.origin);
+                        Some(edge)
                     }
-                    _ => {}
+                    _ => None,
+                };
+                if let Some(edge) = folded_edge {
+                    block.terminator = Terminator::Jump(edge);
+                    branches += 1;
                 }
             }
         }

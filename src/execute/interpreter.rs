@@ -121,11 +121,11 @@ pub fn execute(function: &Function, arguments: &[i64], options: &ExecutionOption
         }
         steps += 1;
         match &block.terminator {
-            Terminator::Jump(target) => { predecessor = Some(current); current = *target; }
-            Terminator::Branch { condition, then_block, else_block } => {
+            Terminator::Jump(edge) => { predecessor = Some(current); current = edge.target; }
+            Terminator::Branch { condition, then_edge, else_edge } => {
                 let value = read(&values, *condition)?;
                 if value != 0 && value != 1 { return Err(ExecutionError::InvalidBoolean(value)); }
-                predecessor = Some(current); current = if value == 1 { *then_block } else { *else_block };
+                predecessor = Some(current); current = if value == 1 { then_edge.target } else { else_edge.target };
             }
             Terminator::Return(value) => {
                 let returned = value.map(|value| read(&values, value)).transpose()?;

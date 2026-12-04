@@ -1,6 +1,6 @@
 use std::fmt::Write;
 
-use super::{BlockId, Effect, Function, Opcode, Program, Terminator, ValueId};
+use super::{format_prov_comment, BlockId, Effect, Function, Opcode, Program, Terminator, ValueId};
 
 pub fn format_program(program: &Program) -> String {
     let mut out = String::new();
@@ -25,13 +25,22 @@ pub fn format_function(function: &Function) -> String {
         .map(|parameter| format!("{}:{}", parameter.value, parameter.ty))
         .collect::<Vec<_>>()
         .join(", ");
-    let _ = writeln!(
+    let _ = write!(
         &mut out,
         "func {}({}) -> {} entry {} {{",
         function.name, params, function.return_type, function.entry
     );
+    let parameter_origins = function
+        .parameters
+        .iter()
+        .map(|parameter| parameter.origin.clone())
+        .collect::<Vec<_>>();
+    push_prov(&mut out, format_prov_comment(None, None, None, Some(&parameter_origins)));
+    out.push('\n');
     for block in &function.blocks {
-        let _ = writeln!(&mut out, "  block {} \"{}\":", block.id, escape(&block.name));
+        let _ = write!(&mut out, "  block {} \"{}\":", block.id, escape(&block.name));
+        push_prov(&mut out, format_prov_comment(Some(&block.origin), None, None, None));
+        out.push('\n');
         for phi in &block.phis {
             let incoming = phi
                 .incoming
@@ -39,11 +48,18 @@ pub fn format_function(function: &Function) -> String {
                 .map(|item| format!("{}:{}", item.predecessor, item.value))
                 .collect::<Vec<_>>()
                 .join(", ");
-            let _ = writeln!(
+            let _ = write!(
                 &mut out,
                 "    {}:{} = phi [{}]",
                 phi.result, phi.ty, incoming
             );
+            let input_origins = phi
+                .incoming
+                .iter()
+                .map(|item| item.origin.clone())
+                .collect::<Vec<_>>();
+            push_prov(&mut out, format_prov_comment(Some(&phi.origin), Some(&input_origins), None, None));
+            out.push('\n');
         }
         for instruction in &block.instructions {
             out.push_str("    ");
@@ -51,14 +67,28 @@ pub fn format_function(function: &Function) -> String {
                 let _ = write!(&mut out, "{}:{} = ", result, instruction.ty);
             }
             format_opcode(&mut out, &instruction.opcode);
+            push_prov(&mut out, format_prov_comment(Some(&instruction.origin), None, None, None));
             out.push('\n');
         }
         out.push_str("    ");
         format_terminator(&mut out, &block.terminator);
+        let edge_origins = block
+            .terminator
+            .edges()
+            .into_iter()
+            .map(|edge| edge.origin.clone())
+            .collect::<Vec<_>>();
+        push_prov(&mut out, format_prov_comment(Some(&block.terminator_origin), None, Some(&edge_origins), None));
         out.push('\n');
     }
     out.push_str("}\n");
     out
+}
+
+fn push_prov(out: &mut String, comment: Option<String>) {
+    if let Some(comment) = comment {
+        let _ = write!(out, "  # {comment}");
+    }
 }
 
 fn format_opcode(out: &mut String, opcode: &Opcode) {
@@ -121,15 +151,15 @@ fn format_opcode(out: &mut String, opcode: &Opcode) {
 
 fn format_terminator(out: &mut String, terminator: &Terminator) {
     match terminator {
-        Terminator::Jump(target) => {
-            let _ = write!(out, "jump {}", target);
+        Terminator::Jump(edge) => {
+            let _ = write!(out, "jump {}", edge.target);
         }
         Terminator::Branch {
             condition,
-            then_block,
-            else_block,
+            then_edge,
+            else_edge,
         } => {
-            let _ = write!(out, "branch {}, {}, {}", condition, then_block, else_block);
+            let _ = write!(out, "branch {}, {}, {}", condition, then_edge.target, else_edge.target);
         }
         Terminator::Return(Some(value)) => {
             let _ = write!(out, "return {}", value);
@@ -159,4 +189,3 @@ fn escape(value: &str) -> String {
 fn _block_name(id: BlockId) -> String {
     id.to_string()
 }
-
