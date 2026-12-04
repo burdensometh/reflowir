@@ -164,10 +164,11 @@ fn eval_opcode(opcode: &Opcode, values: &BTreeMap<ValueId, i64>, memory: &mut Me
             Some(read(values, if condition == 1 { *when_true } else { *when_false })?)
         }
         Opcode::Alloc { cells } => Some(memory.allocate(*cells).map_err(ExecutionError::Memory)?.0),
-        Opcode::Load { address, .. } => {
+        Opcode::Load { address, volatile } => {
             let address = Address(read(values, *address)?);
             let value = memory.load(address).map_err(ExecutionError::Memory)?;
-            trace.push(step, EventKind::Load(address.0, value)); Some(value)
+            let kind = if *volatile { EventKind::VolatileLoad(address.0, value) } else { EventKind::Load(address.0, value) };
+            trace.push(step, kind); Some(value)
         }
         Opcode::Store { address, value, .. } => {
             let address = Address(read(values, *address)?); let value = read(values, *value)?;

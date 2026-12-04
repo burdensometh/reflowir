@@ -40,7 +40,7 @@ impl TracePolicy {
 
     fn includes(self, event: &EventKind) -> bool {
         match event {
-            EventKind::Load(_, _) => self.compare_loads,
+            EventKind::Load(_, _) | EventKind::VolatileLoad(_, _) => self.compare_loads,
             EventKind::Store(_, _) => self.compare_stores,
             EventKind::Print(_) => self.compare_prints,
             EventKind::Call(_, _, _) => self.compare_calls,

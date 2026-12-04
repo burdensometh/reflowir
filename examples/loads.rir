@@ -1,0 +1,121 @@
+reflow 2
+meta purpose=redundant-loads
+
+# Two disjoint cells.  A plain read of cell A is merged into the first read as
+# long as no write could touch A.  A write to the disjoint cell B must not
+# clear that result; a write to A clears it, and the next read re-establishes
+# a reusable value.  Volatile reads stay ordered and are never merged.
+func loads(%0:i64) -> i64 entry b0 {
+  block b0 "entry":
+    %1:i64 = const 7
+    %2:i64 = const 9
+    %3:ptr = alloc 1
+    %4:ptr = alloc 1
+    %5:i64 = load %3
+    %6:i64 = load %3
+    store %4, %1
+    %7:i64 = load %3
+    %8:i64 = add %5, %6
+    %9:i64 = add %8, %7
+    %10:i64 = load %4
+    store %3, %2
+    %11:i64 = load %3 volatile
+    %12:i64 = load %3
+    print %9
+    print %10
+    print %11
+    print %12
+    return %9
+}
+
+# A definition available on every incoming edge dominates the join, so the
+# join's read may reuse it.
+func merge(%0:i1) -> i64 entry b0 {
+  block b0 "head":
+    %1:i64 = const 3
+    %2:ptr = alloc 1
+    %3:i64 = load %2
+    branch %0, b1, b2
+  block b1 "left":
+    %4:i64 = const 100
+    %5:i64 = add %3, %4
+    jump b3
+  block b2 "right":
+    %6:i64 = const 200
+    %7:i64 = add %3, %6
+    jump b3
+  block b3 "join":
+    %8:i64 = phi [b1:%5, b2:%7]
+    %9:i64 = load %2
+    %10:i64 = add %9, %8
+    print %10
+    return %10
+}
+
+# One edge writes cell A, so the read after the join is not reusable.  The
+# branch-local reads below share a cell with each other but not with the
+# head read because they are on different edges, so they stay.
+func merge_write(%0:i1) -> i64 entry b0 {
+  block b0 "head":
+    %1:i64 = const 5
+    %2:ptr = alloc 1
+    %3:i64 = load %2
+    branch %0, b1, b2
+  block b1 "left":
+    store %2, %1
+    %4:i64 = load %2
+    %8:i64 = load %2
+    %5:i64 = add %4, %8
+    jump b3
+  block b2 "right":
+    jump b3
+  block b3 "join":
+    %6:i64 = load %2
+    %7:i64 = add %6, %3
+    print %7
+    return %7
+}
+
+# Reading through a pointer argument has no proven provenance.  The same
+# address value is still one location, so the duplicate read may be merged,
+# but the first read (and its trap, if the address is out of bounds) stays
+# exactly where it was.
+func bounds(%0:ptr) -> i64 entry b0 {
+  block b0 "entry":
+    %1:i64 = load %0
+    %2:i64 = load %0
+    %3:i64 = load %0
+    %4:i64 = add %1, %2
+    %5:i64 = add %4, %3
+    print %5
+    return %5
+}
+
+# A call whose effect may write is an ordering point even for an unknown
+# address, so reads on either side are not merged.
+func bounds_call(%0:ptr, %1:i64) -> i64 entry b0 {
+  block b0 "entry":
+    %2:i64 = load %0
+    %3:i64 = call identity(%1) effect=write
+    %4:i64 = load %0
+    %5:i64 = add %2, %4
+    print %5
+    return %5
+}
+
+# A call with a read-only effect does not invalidate load results, but a
+# call whose effect may write does.
+func calls(%0:i64) -> i64 entry b0 {
+  block b0 "entry":
+    %1:ptr = alloc 1
+    %2:i64 = load %1
+    %3:i64 = call identity(%2) effect=read
+    %4:i64 = load %1
+    %5:i64 = call identity(%0) effect=write
+    %6:i64 = load %1
+    %7:i64 = add %2, %4
+    %8:i64 = add %7, %6
+    %9:i64 = add %8, %3
+    print %9
+    return %9
+}

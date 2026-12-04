@@ -4,7 +4,7 @@ use crate::compare::{compare_functions, Comparison, ComparisonOptions};
 use crate::execute::{execute, ExecutionError, ExecutionOptions, ExecutionResult, StandardHost};
 use crate::ir::{format_program, Program};
 use crate::parse::{parse_program, ParseError};
-use crate::rewrite::{Canonicalize, DeadCodeElimination, GlobalValueNumbering, PassError, PassReport, Pipeline, SimplifyCfg};
+use crate::rewrite::{Canonicalize, DeadCodeElimination, GlobalValueNumbering, PassError, PassReport, Pipeline, RedundantLoadElimination, SimplifyCfg};
 use crate::verify::{validate_program, ValidationReport, VerificationOptions};
 
 #[derive(Clone, Debug)]
@@ -51,7 +51,7 @@ impl Engine {
             pipeline.verification = self.options.verification.clone();
             pipeline.comparison = self.options.comparison.clone();
             pipeline.compare_each = self.options.prove_rewrites;
-            pipeline.push(Canonicalize).push(GlobalValueNumbering).push(DeadCodeElimination::default()).push(SimplifyCfg).push(Canonicalize);
+            pipeline.push(Canonicalize).push(GlobalValueNumbering).push(RedundantLoadElimination).push(DeadCodeElimination::default()).push(SimplifyCfg).push(Canonicalize);
             let function_reports = pipeline.run(function).map_err(EngineError::Rewrite)?;
             reports.push((function.name.clone(), function_reports));
         }
