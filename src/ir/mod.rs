@@ -11,4 +11,3 @@ pub use model::*;
 pub use print::{format_function, format_program};
 pub use stats::{FunctionStats, ProgramStats};
 pub use visit::{collect_uses, rewrite_operands, UseSite, ValueUses};
-

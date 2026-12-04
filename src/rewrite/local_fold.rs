@@ -14,11 +14,7 @@ impl Pass for LocalConstantFolding {
         "local-constant-folding"
     }
 
-    fn run(
-        &self,
-        function: &mut Function,
-        context: &mut PassContext,
-    ) -> Result<bool, PassError> {
+    fn run(&self, function: &mut Function, context: &mut PassContext) -> Result<bool, PassError> {
         let mut folded = 0usize;
         let mut branches = 0usize;
         for block in &mut function.blocks {
@@ -32,13 +28,12 @@ impl Pass for LocalConstantFolding {
                         None
                     }
                     Opcode::Copy(value) => constants.get(value).copied(),
-                    Opcode::Binary { op, lhs, rhs } => match (
-                        constants.get(lhs).copied(),
-                        constants.get(rhs).copied(),
-                    ) {
-                        (Some(left), Some(right)) => fold_binary(op, left, right),
-                        _ => None,
-                    },
+                    Opcode::Binary { op, lhs, rhs } => {
+                        match (constants.get(lhs).copied(), constants.get(rhs).copied()) {
+                            (Some(left), Some(right)) => fold_binary(op, left, right),
+                            _ => None,
+                        }
+                    }
                     Opcode::Select {
                         condition,
                         when_true,
@@ -112,4 +107,3 @@ fn fold_binary(op: &BinaryOp, left: i64, right: i64) -> Option<i64> {
         BinaryOp::Shl | BinaryOp::Shr => None,
     }
 }
-

@@ -14,5 +14,9 @@ pub mod rewrite;
 pub mod service;
 pub mod verify;
 
-pub use service::{Engine, EngineError, EngineOptions, RewriteReport};
-
+pub use service::{
+    builtin_pass, comparison_contract, standard_steps, verification_contract, BehaviorEvidence,
+    ConfirmedStep, Engine, EngineError, EngineOptions, IdentityMismatch, JobSpec,
+    JournalInspection, ManifestInfo, PassBuilder, RecordInfo, RecoveryReport, ResumableJob,
+    ResumeError, ResumeRun, RewriteReport, StepOutcome, StepSpec, TailReason, TailTruncation,
+};

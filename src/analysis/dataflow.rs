@@ -7,14 +7,8 @@ use super::ControlFlowGraph;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum DefinitionSite {
     Parameter(usize),
-    Phi {
-        block: BlockId,
-        index: usize,
-    },
-    Instruction {
-        block: BlockId,
-        index: usize,
-    },
+    Phi { block: BlockId, index: usize },
+    Instruction { block: BlockId, index: usize },
 }
 
 /// A conventional forward may-analysis.  SSA makes each definition unique,
@@ -135,4 +129,3 @@ impl ReachingDefinitions {
             .unwrap_or_else(|| EMPTY.get_or_init(BTreeSet::new))
     }
 }
-

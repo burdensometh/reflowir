@@ -59,9 +59,9 @@ impl PostDominatorTree {
                 .filter(|candidate| candidate != block)
                 .collect::<Vec<_>>();
             let parent = strict.iter().copied().find(|candidate| {
-                strict.iter().all(|other| {
-                    candidate == other || !sets[other].contains(candidate)
-                })
+                strict
+                    .iter()
+                    .all(|other| candidate == other || !sets[other].contains(candidate))
             });
             immediate.insert(*block, parent);
         }
@@ -91,13 +91,13 @@ impl PostDominatorTree {
         self.sets.get(&block)
     }
 
-    pub fn nearest_common_postdominator(
-        &self,
-        left: BlockId,
-        right: BlockId,
-    ) -> Option<BlockId> {
+    pub fn nearest_common_postdominator(&self, left: BlockId, right: BlockId) -> Option<BlockId> {
         let shared = self.set(left)?.intersection(self.set(right)?).copied();
-        shared.min_by_key(|candidate| self.set(*candidate).map(BTreeSet::len).unwrap_or(usize::MAX))
+        shared.min_by_key(|candidate| {
+            self.set(*candidate)
+                .map(BTreeSet::len)
+                .unwrap_or(usize::MAX)
+        })
     }
 }
 
@@ -150,4 +150,3 @@ impl ControlDependence {
             .unwrap_or_else(|| EMPTY.get_or_init(BTreeSet::new))
     }
 }
-

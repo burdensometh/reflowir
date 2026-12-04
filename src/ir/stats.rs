@@ -40,7 +40,10 @@ impl FunctionStats {
                 stats.instructions += 1;
                 stats.definitions += usize::from(instruction.result.is_some());
                 stats.uses += instruction.opcode.operands().len();
-                *stats.effects.entry(instruction.opcode.effect()).or_default() += 1;
+                *stats
+                    .effects
+                    .entry(instruction.opcode.effect())
+                    .or_default() += 1;
                 stats.trapping_instructions += usize::from(instruction.opcode.can_trap());
                 match &instruction.opcode {
                     Opcode::Load { .. } => stats.loads += 1,
@@ -87,4 +90,3 @@ impl ProgramStats {
         result
     }
 }
-

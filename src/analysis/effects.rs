@@ -44,8 +44,10 @@ impl EffectSummary {
     }
 
     pub fn has_external_effect(&self) -> bool {
-        matches!(self.combined, Some(Effect::Write | Effect::Io | Effect::Control))
-            || self.prints > 0
+        matches!(
+            self.combined,
+            Some(Effect::Write | Effect::Io | Effect::Control)
+        ) || self.prints > 0
             || self.assertions > 0
     }
 
@@ -97,9 +99,7 @@ impl FunctionEffects {
                         });
                     }
                     Opcode::Store {
-                        address,
-                        volatile,
-                        ..
+                        address, volatile, ..
                     } => local.accesses.push(MemoryAccess {
                         block: block.id,
                         instruction: index,
@@ -140,9 +140,7 @@ impl FunctionEffects {
             return true;
         }
         match (left.address, right.address) {
-            (Some(left), Some(right)) => {
-                self.aliases.classify(left, right) != AliasClass::NoAlias
-            }
+            (Some(left), Some(right)) => self.aliases.classify(left, right) != AliasClass::NoAlias,
             _ => true,
         }
     }
@@ -164,11 +162,7 @@ impl FunctionEffects {
         result
     }
 
-    pub fn reorder_is_effect_safe(
-        &self,
-        first: &MemoryAccess,
-        second: &MemoryAccess,
-    ) -> bool {
+    pub fn reorder_is_effect_safe(&self, first: &MemoryAccess, second: &MemoryAccess) -> bool {
         !self.accesses_may_conflict(first, second)
     }
 }
@@ -183,4 +177,3 @@ fn merge(target: &mut EffectSummary, source: &EffectSummary) {
     target.assertions += source.assertions;
     target.may_trap |= source.may_trap;
 }
-

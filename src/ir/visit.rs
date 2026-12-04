@@ -46,12 +46,10 @@ pub fn collect_uses(function: &Function) -> ValueUses {
             }
         }
         for (operand_index, operand) in block.terminator.operands().iter().enumerate() {
-            uses.entry(*operand)
-                .or_default()
-                .push(UseSite::Terminator {
-                    block: block.id,
-                    operand: operand_index,
-                });
+            uses.entry(*operand).or_default().push(UseSite::Terminator {
+                block: block.id,
+                operand: operand_index,
+            });
         }
     }
     uses
@@ -113,4 +111,3 @@ pub fn rewrite_operands(function: &mut Function, replacements: &BTreeMap<ValueId
         }
     }
 }
-

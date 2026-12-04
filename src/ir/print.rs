@@ -31,7 +31,12 @@ pub fn format_function(function: &Function) -> String {
         function.name, params, function.return_type, function.entry
     );
     for block in &function.blocks {
-        let _ = writeln!(&mut out, "  block {} \"{}\":", block.id, escape(&block.name));
+        let _ = writeln!(
+            &mut out,
+            "  block {} \"{}\":",
+            block.id,
+            escape(&block.name)
+        );
         for phi in &block.phis {
             let incoming = phi
                 .incoming
@@ -83,7 +88,12 @@ fn format_opcode(out: &mut String, opcode: &Opcode) {
             let _ = write!(out, "alloc {}", cells);
         }
         Opcode::Load { address, volatile } => {
-            let _ = write!(out, "load {}{}", address, if *volatile { " volatile" } else { "" });
+            let _ = write!(
+                out,
+                "load {}{}",
+                address,
+                if *volatile { " volatile" } else { "" }
+            );
         }
         Opcode::Store {
             address,
@@ -108,7 +118,13 @@ fn format_opcode(out: &mut String, opcode: &Opcode) {
                 .map(ValueId::to_string)
                 .collect::<Vec<_>>()
                 .join(", ");
-            let _ = write!(out, "call {}({}) effect={}", function, args, effect_name(*effect));
+            let _ = write!(
+                out,
+                "call {}({}) effect={}",
+                function,
+                args,
+                effect_name(*effect)
+            );
         }
         Opcode::Print(value) => {
             let _ = write!(out, "print {}", value);
@@ -159,4 +175,3 @@ fn escape(value: &str) -> String {
 fn _block_name(id: BlockId) -> String {
     id.to_string()
 }
-

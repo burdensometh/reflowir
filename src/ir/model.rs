@@ -248,10 +248,18 @@ impl Opcode {
             | Self::Select { .. }
             | Self::Alloc { .. } => Effect::Pure,
             Self::Load { volatile, .. } => {
-                if *volatile { Effect::Io } else { Effect::Read }
+                if *volatile {
+                    Effect::Io
+                } else {
+                    Effect::Read
+                }
             }
             Self::Store { volatile, .. } => {
-                if *volatile { Effect::Io } else { Effect::Write }
+                if *volatile {
+                    Effect::Io
+                } else {
+                    Effect::Write
+                }
             }
             Self::Call { effect, .. } => *effect,
             Self::Print(_) => Effect::Io,
@@ -435,13 +443,21 @@ impl Function {
         self.parameters
             .iter()
             .map(|parameter| parameter.value.0)
-            .chain(self.blocks.iter().flat_map(|block| block.defined_values().map(|v| v.0)))
+            .chain(
+                self.blocks
+                    .iter()
+                    .flat_map(|block| block.defined_values().map(|v| v.0)),
+            )
             .max()
             .unwrap_or(0)
     }
 
     pub fn max_block_id(&self) -> u32 {
-        self.blocks.iter().map(|block| block.id.0).max().unwrap_or(0)
+        self.blocks
+            .iter()
+            .map(|block| block.id.0)
+            .max()
+            .unwrap_or(0)
     }
 }
 
@@ -468,7 +484,8 @@ impl Program {
     }
 
     pub fn function_mut(&mut self, name: &str) -> Option<&mut Function> {
-        self.functions.iter_mut().find(|function| function.name == name)
+        self.functions
+            .iter_mut()
+            .find(|function| function.name == name)
     }
 }
-

@@ -2,8 +2,8 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use crate::ir::{
-    BinaryOp, Block, BlockId, Effect, Function, Instruction, Opcode, Parameter, Phi,
-    PhiIncoming, Program, SourceSpan, Terminator, Type, ValueId,
+    BinaryOp, Block, BlockId, Effect, Function, Instruction, Opcode, Parameter, Phi, PhiIncoming,
+    Program, SourceSpan, Terminator, Type, ValueId,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -23,7 +23,11 @@ impl ParseError {
 
 impl fmt::Display for ParseError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}:{}: {}", self.span.line, self.span.column, self.message)
+        write!(
+            f,
+            "{}:{}: {}",
+            self.span.line, self.span.column, self.message
+        )
     }
 }
 
@@ -61,7 +65,11 @@ pub fn parse_program(source: &str) -> Result<Program, Vec<ParseError>> {
         )]);
     }
     let version = first.text[7..].trim().parse::<u32>().map_err(|_| {
-        vec![ParseError::at(first.number, 8, "format version must be an integer")]
+        vec![ParseError::at(
+            first.number,
+            8,
+            "format version must be an integer",
+        )]
     })?;
     if version != 2 {
         return Err(vec![ParseError::at(
@@ -82,9 +90,15 @@ pub fn parse_program(source: &str) -> Result<Program, Vec<ParseError>> {
         let line = &lines[cursor];
         if let Some(rest) = line.text.strip_prefix("meta ") {
             if let Some((key, value)) = rest.split_once('=') {
-                program.metadata.insert(unescape(key.trim()), unescape(value.trim()));
+                program
+                    .metadata
+                    .insert(unescape(key.trim()), unescape(value.trim()));
             } else {
-                errors.push(ParseError::at(line.number, 1, "metadata requires key=value"));
+                errors.push(ParseError::at(
+                    line.number,
+                    1,
+                    "metadata requires key=value",
+                ));
             }
             cursor += 1;
             continue;
@@ -96,10 +110,18 @@ pub fn parse_program(source: &str) -> Result<Program, Vec<ParseError>> {
             }
             continue;
         }
-        errors.push(ParseError::at(line.number, 1, "expected metadata or function"));
+        errors.push(ParseError::at(
+            line.number,
+            1,
+            "expected metadata or function",
+        ));
         cursor += 1;
     }
-    if errors.is_empty() { Ok(program) } else { Err(errors) }
+    if errors.is_empty() {
+        Ok(program)
+    } else {
+        Err(errors)
+    }
 }
 
 fn parse_function(lines: &[Line<'_>], cursor: &mut usize) -> Result<Function, Vec<ParseError>> {
@@ -108,11 +130,19 @@ fn parse_function(lines: &[Line<'_>], cursor: &mut usize) -> Result<Function, Ve
     let text = header.text.strip_prefix("func ").unwrap_or("");
     let Some(open) = text.find('(') else {
         *cursor += 1;
-        return Err(vec![ParseError::at(header.number, 1, "function requires parameter list")]);
+        return Err(vec![ParseError::at(
+            header.number,
+            1,
+            "function requires parameter list",
+        )]);
     };
     let Some(close) = text[open..].find(')').map(|offset| open + offset) else {
         *cursor += 1;
-        return Err(vec![ParseError::at(header.number, open + 1, "unclosed parameter list")]);
+        return Err(vec![ParseError::at(
+            header.number,
+            open + 1,
+            "unclosed parameter list",
+        )]);
     };
     let name = text[..open].trim().to_string();
     if name.is_empty() {
@@ -161,7 +191,11 @@ fn parse_function(lines: &[Line<'_>], cursor: &mut usize) -> Result<Function, Ve
             continue;
         }
         let Some(block) = current.as_mut() else {
-            errors.push(ParseError::at(line.number, 1, "instruction appears before a block"));
+            errors.push(ParseError::at(
+                line.number,
+                1,
+                "instruction appears before a block",
+            ));
             *cursor += 1;
             continue;
         };
@@ -174,7 +208,11 @@ fn parse_function(lines: &[Line<'_>], cursor: &mut usize) -> Result<Function, Ve
         *cursor += 1;
     }
     if !closed {
-        errors.push(ParseError::at(header.number, 1, "function is missing closing brace"));
+        errors.push(ParseError::at(
+            header.number,
+            1,
+            "function is missing closing brace",
+        ));
     }
     if errors.is_empty() {
         Ok(Function {
@@ -211,7 +249,11 @@ fn parse_parameters(text: &str, line: usize, errors: &mut Vec<ParseError>) -> Ve
 fn parse_block_header(line: &Line<'_>) -> Result<Block, ParseError> {
     let text = line.text.strip_prefix("block ").unwrap_or("");
     let Some((id_text, name_text)) = text.split_once(' ') else {
-        return Err(ParseError::at(line.number, 1, "block requires id and quoted name"));
+        return Err(ParseError::at(
+            line.number,
+            1,
+            "block requires id and quoted name",
+        ));
     };
     let mut errors = Vec::new();
     let id = parse_block_id(id_text.trim(), line.number, &mut errors);
@@ -238,15 +280,27 @@ enum Statement {
 fn parse_statement(line: &Line<'_>) -> Result<Statement, ParseError> {
     let mut errors = Vec::new();
     let text = line.text.trim();
-    if text.starts_with("jump ") || text.starts_with("branch ") || text.starts_with("return") || text.starts_with("trap ") {
+    if text.starts_with("jump ")
+        || text.starts_with("branch ")
+        || text.starts_with("return")
+        || text.starts_with("trap ")
+    {
         return parse_terminator(text, line.number, &mut errors).map(Statement::Terminator);
     }
     let (result, ty, operation) = if text.starts_with('%') {
         let Some((binding, operation)) = text.split_once('=') else {
-            return Err(ParseError::at(line.number, 1, "result instruction requires `=`"));
+            return Err(ParseError::at(
+                line.number,
+                1,
+                "result instruction requires `=`",
+            ));
         };
         let Some((result, ty)) = binding.trim().split_once(':') else {
-            return Err(ParseError::at(line.number, 1, "result binding requires value:type"));
+            return Err(ParseError::at(
+                line.number,
+                1,
+                "result binding requires value:type",
+            ));
         };
         (
             Some(parse_value_id(result.trim(), line.number, &mut errors)),
@@ -260,12 +314,19 @@ fn parse_statement(line: &Line<'_>) -> Result<Statement, ParseError> {
         let Some(result) = result else {
             return Err(ParseError::at(line.number, 1, "phi requires result value"));
         };
-        let list = operation[4..].trim().trim_start_matches('[').trim_end_matches(']');
+        let list = operation[4..]
+            .trim()
+            .trim_start_matches('[')
+            .trim_end_matches(']');
         let mut incoming = Vec::new();
         if !list.is_empty() {
             for item in list.split(',') {
                 let Some((predecessor, value)) = item.trim().split_once(':') else {
-                    errors.push(ParseError::at(line.number, 1, "phi input requires block:value"));
+                    errors.push(ParseError::at(
+                        line.number,
+                        1,
+                        "phi input requires block:value",
+                    ));
                     continue;
                 };
                 incoming.push(PhiIncoming {
@@ -296,40 +357,84 @@ fn parse_statement(line: &Line<'_>) -> Result<Statement, ParseError> {
     }))
 }
 
-fn parse_opcode(text: &str, line: usize, errors: &mut Vec<ParseError>) -> Result<Opcode, ParseError> {
+fn parse_opcode(
+    text: &str,
+    line: usize,
+    errors: &mut Vec<ParseError>,
+) -> Result<Opcode, ParseError> {
     let (name, rest) = text.split_once(' ').unwrap_or((text, ""));
     if let Some(op) = BinaryOp::parse(name) {
         let values = parse_values(rest, line, errors);
         if values.len() != 2 {
-            return Err(ParseError::at(line, 1, "binary operation requires two operands"));
+            return Err(ParseError::at(
+                line,
+                1,
+                "binary operation requires two operands",
+            ));
         }
-        return Ok(Opcode::Binary { op, lhs: values[0], rhs: values[1] });
+        return Ok(Opcode::Binary {
+            op,
+            lhs: values[0],
+            rhs: values[1],
+        });
     }
     match name {
-        "const" => rest.parse::<i64>().map(Opcode::Const).map_err(|_| ParseError::at(line, 1, "invalid integer constant")),
+        "const" => rest
+            .parse::<i64>()
+            .map(Opcode::Const)
+            .map_err(|_| ParseError::at(line, 1, "invalid integer constant")),
         "copy" => Ok(Opcode::Copy(parse_value_id(rest.trim(), line, errors))),
         "select" => {
             let values = parse_values(rest, line, errors);
-            if values.len() != 3 { return Err(ParseError::at(line, 1, "select requires three operands")); }
-            Ok(Opcode::Select { condition: values[0], when_true: values[1], when_false: values[2] })
+            if values.len() != 3 {
+                return Err(ParseError::at(line, 1, "select requires three operands"));
+            }
+            Ok(Opcode::Select {
+                condition: values[0],
+                when_true: values[1],
+                when_false: values[2],
+            })
         }
-        "alloc" => rest.parse::<u32>().map(|cells| Opcode::Alloc { cells }).map_err(|_| ParseError::at(line, 1, "alloc requires cell count")),
+        "alloc" => rest
+            .parse::<u32>()
+            .map(|cells| Opcode::Alloc { cells })
+            .map_err(|_| ParseError::at(line, 1, "alloc requires cell count")),
         "load" => {
             let volatile = rest.contains(" volatile");
             let value = rest.replace(" volatile", "");
-            Ok(Opcode::Load { address: parse_value_id(value.trim(), line, errors), volatile })
+            Ok(Opcode::Load {
+                address: parse_value_id(value.trim(), line, errors),
+                volatile,
+            })
         }
         "store" => {
             let volatile = rest.contains(" volatile");
             let values = parse_values(&rest.replace(" volatile", ""), line, errors);
-            if values.len() != 2 { return Err(ParseError::at(line, 1, "store requires address and value")); }
-            Ok(Opcode::Store { address: values[0], value: values[1], volatile })
+            if values.len() != 2 {
+                return Err(ParseError::at(line, 1, "store requires address and value"));
+            }
+            Ok(Opcode::Store {
+                address: values[0],
+                value: values[1],
+                volatile,
+            })
         }
         "print" => Ok(Opcode::Print(parse_value_id(rest.trim(), line, errors))),
         "assert" => {
-            let Some((condition, code)) = rest.split_once(" code=") else { return Err(ParseError::at(line, 1, "assert requires condition and code")); };
-            let code = code.parse::<i64>().map_err(|_| ParseError::at(line, 1, "invalid assert code"))?;
-            Ok(Opcode::Assert { condition: parse_value_id(condition.trim(), line, errors), code })
+            let Some((condition, code)) = rest.split_once(" code=") else {
+                return Err(ParseError::at(
+                    line,
+                    1,
+                    "assert requires condition and code",
+                ));
+            };
+            let code = code
+                .parse::<i64>()
+                .map_err(|_| ParseError::at(line, 1, "invalid assert code"))?;
+            Ok(Opcode::Assert {
+                condition: parse_value_id(condition.trim(), line, errors),
+                code,
+            })
         }
         "call" => parse_call(rest, line, errors),
         _ => Err(ParseError::at(line, 1, format!("unknown opcode `{name}`"))),
@@ -337,28 +442,60 @@ fn parse_opcode(text: &str, line: usize, errors: &mut Vec<ParseError>) -> Result
 }
 
 fn parse_call(text: &str, line: usize, errors: &mut Vec<ParseError>) -> Result<Opcode, ParseError> {
-    let Some(open) = text.find('(') else { return Err(ParseError::at(line, 1, "call requires argument list")); };
-    let Some(close) = text.rfind(')') else { return Err(ParseError::at(line, 1, "call argument list is not closed")); };
+    let Some(open) = text.find('(') else {
+        return Err(ParseError::at(line, 1, "call requires argument list"));
+    };
+    let Some(close) = text.rfind(')') else {
+        return Err(ParseError::at(line, 1, "call argument list is not closed"));
+    };
     let function = text[..open].trim().to_string();
     let arguments = parse_values(&text[open + 1..close], line, errors);
-    let effect = match text[close + 1..].trim().strip_prefix("effect=").unwrap_or("pure") {
+    let effect = match text[close + 1..]
+        .trim()
+        .strip_prefix("effect=")
+        .unwrap_or("pure")
+    {
         "pure" => Effect::Pure,
         "read" => Effect::Read,
         "write" => Effect::Write,
         "io" => Effect::Io,
         "control" => Effect::Control,
-        other => return Err(ParseError::at(line, 1, format!("unknown call effect `{other}`"))),
+        other => {
+            return Err(ParseError::at(
+                line,
+                1,
+                format!("unknown call effect `{other}`"),
+            ))
+        }
     };
-    Ok(Opcode::Call { function, arguments, effect })
+    Ok(Opcode::Call {
+        function,
+        arguments,
+        effect,
+    })
 }
 
-fn parse_terminator(text: &str, line: usize, errors: &mut Vec<ParseError>) -> Result<Terminator, ParseError> {
+fn parse_terminator(
+    text: &str,
+    line: usize,
+    errors: &mut Vec<ParseError>,
+) -> Result<Terminator, ParseError> {
     if let Some(target) = text.strip_prefix("jump ") {
-        return Ok(Terminator::Jump(parse_block_id(target.trim(), line, errors)));
+        return Ok(Terminator::Jump(parse_block_id(
+            target.trim(),
+            line,
+            errors,
+        )));
     }
     if let Some(rest) = text.strip_prefix("branch ") {
         let parts = rest.split(',').map(str::trim).collect::<Vec<_>>();
-        if parts.len() != 3 { return Err(ParseError::at(line, 1, "branch requires condition and two targets")); }
+        if parts.len() != 3 {
+            return Err(ParseError::at(
+                line,
+                1,
+                "branch requires condition and two targets",
+            ));
+        }
         return Ok(Terminator::Branch {
             condition: parse_value_id(parts[0], line, errors),
             then_block: parse_block_id(parts[1], line, errors),
@@ -367,41 +504,72 @@ fn parse_terminator(text: &str, line: usize, errors: &mut Vec<ParseError>) -> Re
     }
     if let Some(rest) = text.strip_prefix("return") {
         let rest = rest.trim();
-        return Ok(Terminator::Return((!rest.is_empty()).then(|| parse_value_id(rest, line, errors))));
+        return Ok(Terminator::Return(
+            (!rest.is_empty()).then(|| parse_value_id(rest, line, errors)),
+        ));
     }
     if let Some(code) = text.strip_prefix("trap ") {
-        return code.parse::<i64>().map(Terminator::Trap).map_err(|_| ParseError::at(line, 1, "trap code must be an integer"));
+        return code
+            .parse::<i64>()
+            .map(Terminator::Trap)
+            .map_err(|_| ParseError::at(line, 1, "trap code must be an integer"));
     }
     Err(ParseError::at(line, 1, "unknown terminator"))
 }
 
 fn parse_values(text: &str, line: usize, errors: &mut Vec<ParseError>) -> Vec<ValueId> {
-    if text.trim().is_empty() { return Vec::new(); }
-    text.split(',').map(|value| parse_value_id(value.trim(), line, errors)).collect()
+    if text.trim().is_empty() {
+        return Vec::new();
+    }
+    text.split(',')
+        .map(|value| parse_value_id(value.trim(), line, errors))
+        .collect()
 }
 
 fn parse_value_id(text: &str, line: usize, errors: &mut Vec<ParseError>) -> ValueId {
-    match text.strip_prefix('%').and_then(|value| value.parse::<u32>().ok()) {
+    match text
+        .strip_prefix('%')
+        .and_then(|value| value.parse::<u32>().ok())
+    {
         Some(value) => ValueId(value),
-        None => { errors.push(ParseError::at(line, 1, format!("invalid value id `{text}`"))); ValueId(u32::MAX) }
+        None => {
+            errors.push(ParseError::at(
+                line,
+                1,
+                format!("invalid value id `{text}`"),
+            ));
+            ValueId(u32::MAX)
+        }
     }
 }
 
 fn parse_block_id(text: &str, line: usize, errors: &mut Vec<ParseError>) -> BlockId {
-    match text.strip_prefix('b').and_then(|value| value.parse::<u32>().ok()) {
+    match text
+        .strip_prefix('b')
+        .and_then(|value| value.parse::<u32>().ok())
+    {
         Some(value) => BlockId(value),
-        None => { errors.push(ParseError::at(line, 1, format!("invalid block id `{text}`"))); BlockId(u32::MAX) }
+        None => {
+            errors.push(ParseError::at(
+                line,
+                1,
+                format!("invalid block id `{text}`"),
+            ));
+            BlockId(u32::MAX)
+        }
     }
 }
 
 fn parse_type(text: &str, line: usize, errors: &mut Vec<ParseError>) -> Type {
     match Type::parse(text) {
         Some(ty) => ty,
-        None => { errors.push(ParseError::at(line, 1, format!("unknown type `{text}`"))); Type::Unit }
+        None => {
+            errors.push(ParseError::at(line, 1, format!("unknown type `{text}`")));
+            Type::Unit
+        }
     }
 }
 
 fn unescape(text: &str) -> String {
     text.replace("\\\"", "\"").replace("\\\\", "\\")
 }
-

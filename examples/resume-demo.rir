@@ -1,0 +1,25 @@
+reflow 2
+meta purpose=resume-recovery-demo
+
+func main(%0:i64) -> i64 entry b0 {
+  block b0 "entry":
+    %1:i64 = const 0
+    %2:i64 = add %1, %0
+    %3:i64 = mul %0, %1
+    %4:i64 = const 42
+    %5:i64 = add %4, %4
+    %6:i64 = copy %5
+    %7:i1 = eq %6, %4
+    branch %7, b1, b2
+  block b1 "yes":
+    %8:i64 = add %6, %1
+    jump b3
+  block b2 "no":
+    %9:i64 = const 7
+    %10:i64 = sub %9, %9
+    jump b3
+  block b3 "join":
+    %11:i64 = phi [b1:%8, b2:%10]
+    print %11
+    return %11
+}

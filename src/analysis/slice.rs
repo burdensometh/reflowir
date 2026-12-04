@@ -121,4 +121,3 @@ pub fn backward_slice(function: &Function, criterion: ValueId) -> ProgramSlice {
     }
     slice
 }
-

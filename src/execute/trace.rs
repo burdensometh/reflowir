@@ -13,18 +13,32 @@ pub enum EventKind {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Event { pub step: u64, pub kind: EventKind }
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Trace { pub events: Vec<Event> }
-
-impl Trace {
-    pub fn push(&mut self, step: u64, kind: EventKind) { self.events.push(Event { step, kind }); }
-    pub fn observable(&self) -> Vec<EventKind> {
-        self.events.iter().filter_map(|event| match &event.kind {
-            EventKind::Load(_, _) | EventKind::Store(_, _) | EventKind::Print(_) | EventKind::Call(_, _, _) | EventKind::Return(_) | EventKind::Trap(_) => Some(event.kind.clone()),
-            _ => None,
-        }).collect()
-    }
+pub struct Event {
+    pub step: u64,
+    pub kind: EventKind,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Trace {
+    pub events: Vec<Event>,
+}
+
+impl Trace {
+    pub fn push(&mut self, step: u64, kind: EventKind) {
+        self.events.push(Event { step, kind });
+    }
+    pub fn observable(&self) -> Vec<EventKind> {
+        self.events
+            .iter()
+            .filter_map(|event| match &event.kind {
+                EventKind::Load(_, _)
+                | EventKind::Store(_, _)
+                | EventKind::Print(_)
+                | EventKind::Call(_, _, _)
+                | EventKind::Return(_)
+                | EventKind::Trap(_) => Some(event.kind.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+}

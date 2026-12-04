@@ -65,19 +65,15 @@ pub struct TraceDifference {
     pub right_step: Option<u64>,
 }
 
-pub fn compare_traces(
-    left: &Trace,
-    right: &Trace,
-    policy: TracePolicy,
-) -> Option<TraceDifference> {
+pub fn compare_traces(left: &Trace, right: &Trace, policy: TracePolicy) -> Option<TraceDifference> {
     let left = selected(left, policy);
     let right = selected(right, policy);
     let length = left.len().max(right.len());
     for index in 0..length {
         let left_event = left.get(index);
         let right_event = right.get(index);
-        let kind_differs = left_event.map(|event| &event.kind)
-            != right_event.map(|event| &event.kind);
+        let kind_differs =
+            left_event.map(|event| &event.kind) != right_event.map(|event| &event.kind);
         let step_differs = policy.compare_steps
             && left_event.map(|event| event.step) != right_event.map(|event| event.step);
         if kind_differs || step_differs {
@@ -93,14 +89,10 @@ pub fn compare_traces(
     None
 }
 
-fn selected(
-    trace: &Trace,
-    policy: TracePolicy,
-) -> Vec<&crate::execute::Event> {
+fn selected(trace: &Trace, policy: TracePolicy) -> Vec<&crate::execute::Event> {
     trace
         .events
         .iter()
         .filter(|event| policy.includes(&event.kind))
         .collect()
 }
-

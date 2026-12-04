@@ -36,11 +36,17 @@ impl ControlFlowGraph {
     }
 
     pub fn successors(&self, block: BlockId) -> &[BlockId] {
-        self.successors.get(&block).map(Vec::as_slice).unwrap_or(&[])
+        self.successors
+            .get(&block)
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
     }
 
     pub fn predecessors(&self, block: BlockId) -> &[BlockId] {
-        self.predecessors.get(&block).map(Vec::as_slice).unwrap_or(&[])
+        self.predecessors
+            .get(&block)
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
     }
 
     pub fn blocks(&self) -> impl Iterator<Item = BlockId> + '_ {
@@ -76,7 +82,12 @@ pub fn reachable_blocks(cfg: &ControlFlowGraph) -> BTreeSet<BlockId> {
 }
 
 pub fn reverse_postorder(cfg: &ControlFlowGraph) -> Vec<BlockId> {
-    fn visit(cfg: &ControlFlowGraph, block: BlockId, seen: &mut BTreeSet<BlockId>, order: &mut Vec<BlockId>) {
+    fn visit(
+        cfg: &ControlFlowGraph,
+        block: BlockId,
+        seen: &mut BTreeSet<BlockId>,
+        order: &mut Vec<BlockId>,
+    ) {
         if !seen.insert(block) {
             return;
         }
@@ -126,7 +137,9 @@ pub fn strongly_connected_components(cfg: &ControlFlowGraph) -> Vec<Vec<BlockId>
                     let item = self.stack.pop().expect("tarjan stack");
                     self.on_stack.remove(&item);
                     component.push(item);
-                    if item == block { break; }
+                    if item == block {
+                        break;
+                    }
                 }
                 component.sort();
                 self.components.push(component);
@@ -150,4 +163,3 @@ pub fn strongly_connected_components(cfg: &ControlFlowGraph) -> Vec<Vec<BlockId>
     state.components.sort_by_key(|component| component[0]);
     state.components
 }
-

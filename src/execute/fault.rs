@@ -50,4 +50,3 @@ impl FaultPlan {
         self.actions.iter()
     }
 }
-

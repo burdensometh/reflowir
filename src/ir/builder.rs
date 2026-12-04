@@ -216,10 +216,7 @@ impl FunctionBuilder {
                     name: pending.name.clone(),
                     phis: pending.phis.clone(),
                     instructions: pending.instructions.clone(),
-                    terminator: pending
-                        .terminator
-                        .clone()
-                        .unwrap_or(Terminator::Trap(9001)),
+                    terminator: pending.terminator.clone().unwrap_or(Terminator::Trap(9001)),
                     span: pending.span,
                 }
             })
@@ -238,4 +235,3 @@ impl FunctionBuilder {
         self.blocks.get_mut(&id).ok_or(BuildError::UnknownBlock(id))
     }
 }
-

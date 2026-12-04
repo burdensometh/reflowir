@@ -149,7 +149,12 @@ impl RangeAnalysis {
                     let merged = phi
                         .incoming
                         .iter()
-                        .map(|incoming| facts.get(&incoming.value).copied().unwrap_or(RangeFact::UNKNOWN))
+                        .map(|incoming| {
+                            facts
+                                .get(&incoming.value)
+                                .copied()
+                                .unwrap_or(RangeFact::UNKNOWN)
+                        })
                         .reduce(RangeFact::join)
                         .unwrap_or(RangeFact::UNKNOWN);
                     changed |= update(&mut facts, phi.result, merged);
@@ -215,9 +220,7 @@ fn evaluate(opcode: &Opcode, facts: &BTreeMap<ValueId, RangeFact>) -> RangeFact 
                 BinaryOp::Div | BinaryOp::Rem => RangeFact {
                     interval: Interval::TOP,
                     may_overflow: true,
-                    may_trap: !right.interval.excludes_zero()
-                        || left.may_trap
-                        || right.may_trap,
+                    may_trap: !right.interval.excludes_zero() || left.may_trap || right.may_trap,
                 },
                 BinaryOp::Eq
                 | BinaryOp::Ne
@@ -232,11 +235,9 @@ fn evaluate(opcode: &Opcode, facts: &BTreeMap<ValueId, RangeFact>) -> RangeFact 
                     may_overflow: false,
                     may_trap: left.may_trap || right.may_trap,
                 },
-                BinaryOp::And
-                | BinaryOp::Or
-                | BinaryOp::Xor
-                | BinaryOp::Shl
-                | BinaryOp::Shr => RangeFact::UNKNOWN,
+                BinaryOp::And | BinaryOp::Or | BinaryOp::Xor | BinaryOp::Shl | BinaryOp::Shr => {
+                    RangeFact::UNKNOWN
+                }
             }
         }
         Opcode::Select {
@@ -263,4 +264,3 @@ fn arithmetic(left: RangeFact, right: RangeFact, interval: Interval, trap: bool)
         may_trap: trap || left.may_trap || right.may_trap,
     }
 }
-

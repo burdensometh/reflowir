@@ -37,11 +37,7 @@ impl IrDifference {
         }
     }
 
-    fn function(
-        kind: DifferenceKind,
-        function: &str,
-        detail: impl Into<String>,
-    ) -> Self {
+    fn function(kind: DifferenceKind, function: &str, detail: impl Into<String>) -> Self {
         Self {
             kind,
             function: Some(function.to_string()),
@@ -192,10 +188,7 @@ pub fn diff_functions(left: &Function, right: &Function) -> Vec<IrDifference> {
                         DifferenceKind::Terminator,
                         &function_name,
                         block_id,
-                        format!(
-                            "terminator {:?} -> {:?}",
-                            left.terminator, right.terminator
-                        ),
+                        format!("terminator {:?} -> {:?}", left.terminator, right.terminator),
                     ));
                 }
             }
@@ -217,4 +210,3 @@ pub fn diff_functions(left: &Function, right: &Function) -> Vec<IrDifference> {
     result.sort();
     result
 }
-
