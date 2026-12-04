@@ -1,0 +1,17 @@
+reflow 2
+meta purpose=critical-diamond
+
+func main(%0:i64) -> i64 entry b0 {
+  block b0 "entry":
+    %1:i64 = const 0
+    %2:i1 = gt %0, %1
+    branch %2, b3, b1
+  block b1 "positive-arm":
+    %3:i64 = const 2
+    %4:i64 = mul %0, %3
+    jump b3
+  block b3 "join":
+    %7:i64 = phi [b0:%0, b1:%4]
+    print %7
+    return %7
+}

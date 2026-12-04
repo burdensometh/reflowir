@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::analysis::{reachable_blocks, ControlFlowGraph};
 use crate::ir::{BlockId, Function, PhiIncoming, Terminator};
 
+use super::critical_edge::is_critical_edge_relay;
 use super::{Pass, PassContext, PassError};
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -23,6 +24,12 @@ impl Pass for SimplifyCfg {
             let cfg = ControlFlowGraph::new(function);
             let candidate = function.blocks.iter().find_map(|block| {
                 if block.id == function.entry || !block.phis.is_empty() || !block.instructions.is_empty() { return None; }
+                // Blocks inserted by critical-edge splitting are deliberate
+                // edge-isolation relays: collapsing them would merge the new
+                // edge back and defeat the per-edge rewrite.  The marker is
+                // cross-checked against the live CFG, so ordinary empty blocks
+                // are still bypassed as before.
+                if is_critical_edge_relay(block, &cfg) { return None; }
                 let Terminator::Jump(target) = block.terminator else { return None; };
                 let predecessors = cfg.predecessors(block.id);
                 (predecessors.len() == 1).then_some((block.id, predecessors[0], target))

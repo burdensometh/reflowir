@@ -14,5 +14,6 @@ pub mod rewrite;
 pub mod service;
 pub mod verify;
 
+pub use rewrite::{split_critical_edge, split_edge, CriticalEdgeSplitter};
 pub use service::{Engine, EngineError, EngineOptions, RewriteReport};
 

@@ -2,8 +2,9 @@ use std::env;
 use std::fs;
 use std::process::ExitCode;
 
-use reflowir::ir::format_program;
+use reflowir::ir::{format_program, BlockId};
 use reflowir::parse::{format_v1, parse_program};
+use reflowir::rewrite::split_critical_edge;
 use reflowir::Engine;
 
 fn main() -> ExitCode {
@@ -41,6 +42,22 @@ fn run() -> Result<(), String> {
             let path = args.next().ok_or_else(usage)?; let source = fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
             let program = parse_program(&source).map_err(format_parse)?; print!("{}", format_program(&program)); Ok(())
         }
+        "split-edge" => {
+            let path = args.next().ok_or_else(usage)?;
+            let from_text = args.next().ok_or_else(|| "usage: reflowir split-edge <file> <from-block> <to-block> [function]".to_string())?;
+            let to_text = args.next().ok_or_else(|| "usage: reflowir split-edge <file> <from-block> <to-block> [function]".to_string())?;
+            let function = args.next().unwrap_or_else(|| "main".into());
+            let source = fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
+            let engine = Engine::default();
+            let mut program = engine.load(&source).map_err(|error| error.to_string())?;
+            let from = parse_block_arg(&from_text)?;
+            let to = parse_block_arg(&to_text)?;
+            let function_ref = program.function_mut(&function).ok_or_else(|| format!("missing function `{function}`"))?;
+            let relay = split_critical_edge(function_ref, from, to).map_err(|error| error.to_string())?;
+            print!("{}", format_program(&program));
+            eprintln!("split edge {from}->{to} into relay {relay}");
+            Ok(())
+        }
         "emit-v1" => {
             let path = args.next().ok_or_else(usage)?; let source = fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
             let program = parse_program(&source).map_err(format_parse)?; print!("{}", format_v1(&program).map_err(|error| error.to_string())?); Ok(())
@@ -56,5 +73,9 @@ fn run() -> Result<(), String> {
 }
 
 fn format_parse(errors: Vec<reflowir::parse::ParseError>) -> String { errors.into_iter().map(|error| error.to_string()).collect::<Vec<_>>().join("\n") }
-fn usage() -> String { "usage: reflowir check|run|rewrite|migrate|emit-v1|compare <files> [function] [integers...]".into() }
+fn parse_block_arg(text: &str) -> Result<BlockId, String> {
+    let digits = text.strip_prefix('b').unwrap_or(text);
+    digits.parse::<u32>().map(BlockId).map_err(|_| format!("invalid block id `{text}`"))
+}
+fn usage() -> String { "usage: reflowir check|run|rewrite|migrate|emit-v1|compare|split-edge <files> [function] [integers...]".into() }
 

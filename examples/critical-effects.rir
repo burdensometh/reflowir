@@ -1,0 +1,20 @@
+reflow 2
+meta purpose=critical-edge-effects
+
+func main(%0:i64) -> i64 entry b0 {
+  block b0 "entry":
+    %1:i64 = const 0
+    %2:i1 = gt %0, %1
+    %3:ptr = alloc 4
+    store %3, %0
+    branch %2, b2, b1
+  block b1 "div-arm":
+    %4:i64 = const 7
+    %5:i64 = div %4, %0
+    jump b2
+  block b2 "join":
+    %6:i64 = phi [b0:%0, b1:%5]
+    %7:i64 = load %3
+    print %7
+    return %6
+}
