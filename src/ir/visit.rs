@@ -22,6 +22,38 @@ pub enum UseSite {
 
 pub type ValueUses = BTreeMap<ValueId, Vec<UseSite>>;
 
+impl UseSite {
+    /// Read the value currently referenced at this exact site.
+    ///
+    /// Returns `None` when any structural index is stale (unknown block,
+    /// phi/incoming/instruction/operand index out of range).
+    pub fn read(&self, function: &Function) -> Option<ValueId> {
+        match self {
+            Self::Phi { block, phi, incoming } => function
+                .block(*block)?
+                .phis
+                .get(*phi)?
+                .incoming
+                .get(*incoming)
+                .map(|edge| edge.value),
+            Self::Instruction { block, instruction, operand } => function
+                .block(*block)?
+                .instructions
+                .get(*instruction)?
+                .opcode
+                .operands()
+                .get(*operand)
+                .copied(),
+            Self::Terminator { block, operand } => function
+                .block(*block)?
+                .terminator
+                .operands()
+                .get(*operand)
+                .copied(),
+        }
+    }
+}
+
 pub fn collect_uses(function: &Function) -> ValueUses {
     let mut uses = BTreeMap::<ValueId, Vec<UseSite>>::new();
     for block in &function.blocks {
