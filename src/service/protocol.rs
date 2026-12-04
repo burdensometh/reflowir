@@ -32,6 +32,11 @@ pub enum Request {
         function: String,
         options: Option<ComparisonOptions>,
     },
+    Slice {
+        source: String,
+        function: String,
+        target: String,
+    },
     Format {
         name: String,
     },
@@ -187,6 +192,25 @@ impl Session {
             }
             Request::Format { name } => {
                 Ok(Response::Text(format_program(self.program(&name)?)))
+            }
+            Request::Slice {
+                source,
+                function,
+                target,
+            } => {
+                let program = self.engine.load(&source)?;
+                let Some(function_obj) = program.function(&function) else {
+                    return Err(ProtocolError::MissingFunction {
+                        program: source.clone(),
+                        function: function.clone(),
+                    });
+                };
+                let slice_target = crate::analysis::SliceTarget::parse_spec(function_obj, &target)
+                    .map_err(EngineError::Slice)?;
+                let generated =
+                    self.engine
+                        .slice(&program, &function, slice_target, &Default::default())?;
+                Ok(Response::Text(format_program(&generated.program)))
             }
             Request::Stats { name, function } => {
                 let program = self.program(&name)?;

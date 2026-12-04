@@ -1,0 +1,21 @@
+reflow 2
+meta purpose=slice-branches
+
+func main(%0:i64) -> i64 entry b0 {
+  block b0 "entry":
+    %1:i64 = const 0
+    %2:i64 = add %0, %0
+    %3:i64 = mul %2, %0
+    %4:i1 = gt %0, %1
+    branch %4, b1, b2
+  block b1 "positive":
+    %5:i64 = const 2
+    %6:i64 = mul %0, %5
+    print %6
+    return %6
+  block b2 "nonpositive":
+    %7:i64 = const 1
+    %8:i64 = sub %7, %0
+    print %8
+    return %8
+}

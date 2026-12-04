@@ -1,0 +1,28 @@
+reflow 2
+meta purpose=slice-loop-memory
+
+func main(%0:i64) -> i64 entry b0 {
+  block b0 "entry":
+    %1:ptr = alloc 1
+    %2:i64 = const 0
+    store %1, %2
+    %3:i64 = const 1
+    %4:i1 = gt %0, %2
+    branch %4, b1, b4
+  block b1 "header":
+    %5:i64 = phi [b0:%2, b2:%8]
+    %6:i64 = load %1
+    print %6
+    %7:i64 = add %6, %3
+    store %1, %7
+    %8:i64 = add %5, %3
+    %9:i1 = lt %5, %0
+    branch %9, b2, b3
+  block b2 "latch":
+    jump b1
+  block b3 "done":
+    return %6
+  block b4 "nonpositive":
+    %10:i64 = const -1
+    return %10
+}

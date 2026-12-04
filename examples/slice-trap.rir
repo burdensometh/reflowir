@@ -1,0 +1,21 @@
+reflow 2
+meta purpose=slice-trap-order
+
+func main(%0:i64) -> i64 entry b0 {
+  block b0 "entry":
+    %1:i64 = const 0
+    %2:i1 = eq %0, %1
+    branch %2, b1, b2
+  block b1 "div-arm":
+    %3:i64 = const 7
+    %4:i64 = div %3, %0
+    jump b3
+  block b2 "safe-arm":
+    %5:i64 = const 3
+    %6:i64 = mul %0, %5
+    jump b3
+  block b3 "join":
+    %7:i64 = phi [b1:%4, b2:%6]
+    print %7
+    return %7
+}

@@ -12,6 +12,7 @@ pub mod ir;
 pub mod parse;
 pub mod rewrite;
 pub mod service;
+pub mod slice;
 pub mod verify;
 
 pub use service::{Engine, EngineError, EngineOptions, RewriteReport};

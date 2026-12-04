@@ -1,5 +1,6 @@
 use std::fmt;
 
+use crate::analysis::{generate_slice_with_options, SliceError, SliceOptions, SliceTarget};
 use crate::compare::{compare_functions, Comparison, ComparisonOptions};
 use crate::execute::{execute, ExecutionError, ExecutionOptions, ExecutionResult, StandardHost};
 use crate::ir::{format_program, Program};
@@ -23,10 +24,14 @@ pub struct RewriteReport { pub program: Program, pub passes: Vec<(String, Vec<Pa
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EngineError {
-    Parse(Vec<ParseError>), Invalid(ValidationReport), MissingFunction(String), Execute(ExecutionError), Rewrite(PassError),
+    Parse(Vec<ParseError>), Invalid(ValidationReport), MissingFunction(String), Execute(ExecutionError), Rewrite(PassError), Slice(SliceError),
 }
 impl fmt::Display for EngineError { fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { write!(f, "{:?}", self) } }
 impl std::error::Error for EngineError {}
+
+impl From<SliceError> for EngineError {
+    fn from(value: SliceError) -> Self { EngineError::Slice(value) }
+}
 
 pub struct Engine { options: EngineOptions }
 
@@ -62,6 +67,17 @@ impl Engine {
         let left = baseline.function(function).ok_or_else(|| EngineError::MissingFunction(function.into()))?;
         let right = candidate.function(function).ok_or_else(|| EngineError::MissingFunction(function.into()))?;
         Ok(compare_functions(left, right, &self.options.comparison))
+    }
+    /// Generate a validated, independently executable slice of `function`
+    /// anchored at `target`.
+    pub fn slice(
+        &self,
+        program: &Program,
+        function: &str,
+        target: SliceTarget,
+        options: &SliceOptions,
+    ) -> Result<crate::analysis::GeneratedSlice, EngineError> {
+        Ok(generate_slice_with_options(program, function, target, options)?)
     }
 }
 
